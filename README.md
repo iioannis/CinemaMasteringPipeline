@@ -1,5 +1,7 @@
 # Cinema Mastering Studio v1.5.0
 
+For Git-based installation, automatic deployment and releases see [DEVELOPMENT.md](DEVELOPMENT.md). The extraction instructions below apply to older archive installations.
+
 ## Upgrading and retrying an audio QC failure
 
 Let active jobs finish and close the previous dashboard. Extract this release into a new folder. Check config.json for local tool paths, run Start-Dashboard.cmd and scan the same movie library. Leave _CinemaOutput, manifests and eye files in place. Keep your previous installation and its dashboard data as a backup.

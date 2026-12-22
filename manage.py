@@ -35,6 +35,7 @@ def compile_launchers(dest):
     for name in (APP,'CinemaCLI'):
         run(compiler,'/nologo','/target:exe','/out:'+name+'.exe','Launcher.cs',cwd=dest)
         run(dest/(name+'.exe'),'--help',cwd=dest)
+    shutil.rmtree(dest/'dashboard-data',ignore_errors=True)
 def listening(port):
     with socket.socket() as s:
         s.settimeout(.3)
@@ -114,7 +115,10 @@ def publish(commit,stage):
     tags=git('tag','--list',tag)
     if not tags:run('git','tag','-a',tag,commit,'-m',APP+' '+tag)
     if 'origin' in git('remote').splitlines():
+        if git('remote','get-url','--push','origin') not in ('https://github.com/iioannis/CinemaMasteringPipeline.git','git@github.com:iioannis/CinemaMasteringPipeline.git'):
+            raise RuntimeError('Unexpected Git push destination. Check origin.')
         run('git','push','--atomic','--follow-tags','origin',commit+':refs/heads/main')
+        print('Published',commit,flush=True)
     else:print('Local only. Set origin and run python manage.py sync to publish.')
 def release(new):
     old=version(ROOT)
