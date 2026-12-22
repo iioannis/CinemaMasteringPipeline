@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Family cinema</title>
+<style>body{margin:0;background:#090e13;color:#ede2c9;font:4vw Georgia;text-align:center;overflow:hidden}main{display:grid;place-items:center;min-height:100vh}img,video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#090e13}#play{position:fixed;right:2vw;bottom:2vw;font:18px system-ui;border:1px solid #786c55;border-radius:30px;background:#141e2bd9;padding:.7em 1em;color:inherit}</style>
+<main id="name">Family cinema</main><img id="image" alt="" hidden><video muted playsinline hidden id="trailer"></video><button hidden id="play">▶ Trailer</button>
+<script>
+const image=document.getElementById('image'),video=document.getElementById('trailer'),btn=document.getElementById('play'),label=document.getElementById('name');
+let current=null,next=0,index=0,trailerAt=Date.now()+600000;
+function stop(){video.pause();video.hidden=true;video.removeAttribute('src');video.load()}
+function blank(){stop();image.hidden=btn.hidden=true;label.textContent='Family cinema';current=null}
+async function clip(){if(!current?.trailer)return;video.src=current.trailer;video.hidden=false;btn.hidden=true;try{await video.play()}catch{stop();btn.hidden=false}}
+btn.onclick=clip;video.onended=video.onclick=()=>{stop();next=0};
+async function poll(){
+ try{
+ const r=await fetch('list',{cache:'no-store',signal:AbortSignal.timeout(6000)});if(!r.ok)throw Error();
+ const rows=await r.json();if(!rows.length)return blank();
+ const old=rows.find(x=>x.id===current?.id);
+ if(!old||(!old.trailer&&!video.hidden)){blank();next=0}
+ if(!video.hidden)return;
+ if(Date.now()>=next||!current){
+ current=rows[index++%rows.length];label.textContent=current.title;image.hidden=true;
+ if(current.poster){image.onload=()=>{if(current?.poster&&image.getAttribute('src')===current.poster)image.hidden=false};image.onerror=()=>image.hidden=true;image.src=current.poster}
+ btn.hidden=!current.trailer;next=Date.now()+30000;
+ if(current.trailer&&Date.now()>=trailerAt){trailerAt=Date.now()+600000;await clip()}
+ }
+ }catch{blank()}finally{setTimeout(poll,5000)}
+}
+poll();
+</script></html>

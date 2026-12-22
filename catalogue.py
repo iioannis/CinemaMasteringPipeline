@@ -1,0 +1,412 @@
+"""Portable editions and private viewing policy. Only verified publications enter the viewer."""
+import os,sys,time,json,re,uuid,hashlib,hmac,secrets,sqlite3,shutil,tempfile,subprocess
+from contextlib import contextmanager
+from pathlib import Path
+import xml.etree.ElementTree as ET
+import urllib.request,urllib.parse
+import cinema as cm, media_labels as ml,job_control
+from film_tools import require,publish
+DATA=cm.HERE/'dashboard-data'
+RATINGS=['Unrated','U','PG','12A','12','15','18','R18']
+PUBLIC='title year original director genres collection plot language imdb tmdb rating us cut edition model playback automation'.split()
+PRIVATE='decision child supervision guests family trailerApproved notes minimum threat violence languageAdvice sexual'.split()
+PROFILES=['Genevieve','Family','Guests','Ioannis']
+def uid():return str(uuid.uuid4())
+@contextmanager
+def db(write=False):
+    DATA.mkdir(exist_ok=True,parents=True)
+    c=sqlite3.connect(DATA/'catalogue.sqlite3',timeout=15)
+    try:
+        c.execute('create table if not exists records(k text primary key,v text)')
+        if write:c.execute('begin immediate')
+        yield c
+        c.commit()
+    finally:c.close()
+def read(c,k,default=None):
+    row=c.execute('select v from records where k=?',(k,)).fetchone()
+    return json.loads(row[0]) if row else default
+def put(c,k,v):c.execute('insert or replace into records values(?,?)',(k,json.dumps(v)))
+def records(c,prefix):
+    return {k[len(prefix):]:json.loads(v) for k,v in c.execute('select k,v from records where k like ?',(prefix+'%',))}
+def signature(p):
+    s=Path(p).stat()
+    return [s.st_size,s.st_mtime_ns]
+def valid(e):
+    try:return signature(e['path'])==e['sig']
+    except OSError:return False
+def allowed(e,profile,settings):
+    if profile=='Ioannis':return True
+    p=e.get('policy',{})
+    if profile=='Guests':return p.get('guests') is True
+    if profile not in ('Genevieve','Family'):return False
+    if p.get('decision')=='Blocked' or p.get('supervision') or p.get('child')=='No':return False
+    if int(p.get('minimum') or 0)>int(settings.get('age',6)):return False
+    if profile=='Family' and not p.get('family'):return False
+    if p.get('decision')=='Approved':return True
+    return e.get('rating') in settings.get('automatic',['U']) and e.get('rating') in ('U','PG')
+def clean(d):
+    x={k:(d[k] if type(d[k])==bool else str(d[k]).strip()[:4000]) for k in PUBLIC+PRIVATE if k in d}
+    require(x.get('title') and x.get('rating') in RATINGS,'Enter title and UK classification.')
+    require(not x.get('year') or re.fullmatch('[0-9]{4}',x['year']),'Use a four digit year.')
+    require(0<=int(x.get('minimum') or 0)<=99,'Invalid age.')
+    require(x.get('decision') in ('Review','Approved','Blocked'),'Select parental decision.')
+    return x
+def moviekey(app,m):
+    import projects
+    group=projects.group(app,m['id'])
+    return 'project-'+group['id'] if group else m['id']
+def draft(c,app,m):
+    d=read(c,'draft:'+m['id'],{})
+    if d.get('_sig')!=signature(m['path']):d={}
+    return dict(dict(title=m['title'],rating='Unrated',decision='Review',cut='Theatrical'),**d)
+def annotate(app,items):
+    with db() as c:
+        settings=read(c,'settings',{})
+        for m in items:
+            d=draft(c,app,m)
+            m['classification']=dict(rating=d['rating'],decision=d['decision'],supervision=d.get('supervision'),friendly=allowed(dict(rating=d['rating'],policy=d),'Genevieve',settings))
+    return items
+def tmdb(d):
+    token=os.environ.get('TMDB_READ_TOKEN')
+    require(token,'Set TMDB_READ_TOKEN in your Windows environment and restart the dashboard.')
+    def get(path,args):
+        req=urllib.request.Request('https://api.themoviedb.org/3/'+path+'?'+urllib.parse.urlencode(args),headers={'Authorization':'Bearer '+token})
+        with urllib.request.urlopen(req,timeout=12) as res:return json.load(res)
+    if not d.get('tmdb'):
+        hits=get('search/movie',dict(query=d['title'],year=d.get('year',''),include_adult='false'))['results']
+        return dict(matches=[dict(id=h['id'],title=h['title'],year=h.get('release_date','')[:4]) for h in hits[:12]])
+    j=get('movie/'+str(int(d['tmdb'])),dict(append_to_response='credits,release_dates'))
+    def ratings(region):
+        return sorted({a['certification'] for group in j['release_dates']['results'] if group['iso_3166_1']==region for a in group['release_dates'] if a.get('certification')})
+    gb=ratings('GB')
+    return dict(title=j['title'],year=j.get('release_date','')[:4],original=j.get('original_title'),plot=j.get('overview'),genres=', '.join(g['name'] for g in j['genres']),director=', '.join(x['name'] for x in j['credits']['crew'] if x['job']=='Director'),language=j.get('original_language'),collection=(j.get('belongs_to_collection') or {}).get('name',''),imdb=j.get('imdb_id'),tmdb=j['id'],us=', '.join(ratings('US')),rating=gb[0] if len(gb)==1 and gb[0] in RATINGS else 'Unrated',suggestions=gb,poster=j.get('poster_path'),fanart=j.get('backdrop_path'))
+def slug(s):
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]','-',str(s)).strip(' .')[:100].rstrip(' .')
+def digest(p):
+    h=hashlib.sha256()
+    with Path(p).open('rb') as f:
+        while b:=f.read(4<<20):job_control.checkpoint();h.update(b)
+    return h.hexdigest()
+def describe(c,p,extra):
+    pj=cm.probe(c,p);v=cm.video_track(pj);mi=ml.supplement(c,p)
+    audio=ml.audio(pj,mi)
+    require(audio,'A published edition needs audio.')
+    tags=v.get('tags',{});mode=tags.get('stereo_mode','')
+    stereo=ml.stereo(c,p,pj,mi)
+    if stereo=='3D (filename)':stereo=''
+    layout=extra.get('layout') or mode or stereo or '2D'
+    hdr='DV' if cm.is_dv(pj) else {'smpte2084':'HDR PQ','arib-std-b67':'HLG'}.get(v.get('color_transfer'),'SDR' if v.get('color_transfer') in ('bt709','smpte170m') else 'Colour unknown')
+    sub=[dict(language=s.get('tags',{}).get('language','und'),codec=s.get('codec_name'),default=s.get('disposition',{}).get('default')) for s in pj['streams'] if s['codec_type']=='subtitle']
+    return dict(width=v['width'],height=v['height'],codec=v['codec_name'],fps=str(cm.fps_fraction(v)),layout=layout,signal=mode,colour=hdr,primaries=v.get('color_primaries'),audio=audio,subtitles=sub,duration=float(pj['format']['duration']),**{k:v for k,v in extra.items() if k!='layout'})
+def name(e,style):
+    t=e['technical'];a=next((x for x in t['audio'] if x['default']),t['audio'][0])
+    title=slug(e['title'])[:65]+(' ('+e['year']+')' if e.get('year') else '')
+    size={2160:'4K',4320:'8K'}.get(t['height'],str(t['height'])+'p')
+    bits=[e.get('cut'),e.get('edition'),size,t['layout'],t['colour'],a['label']]
+    if style=='Detailed':bits+=['-'.join(dict.fromkeys(x['language'].upper() for x in t['subtitles'])),'Topaz' if t.get('topaz') else '','UHD detail' if t.get('reference') else '']
+    if style=='Short':bits=bits[:2]
+    return (title+' '+''.join('['+slug(x)[:35]+']' for x in bits if x)).strip()[:175]
+def xml(e):
+    root=ET.Element('movie')
+    for key,k in [('title','title'),('year','year'),('originaltitle','original'),('plot','plot'),('director','director'),('set','collection')]:
+        if e.get(k):ET.SubElement(root,key).text=str(e[k])
+    for g in e.get('genres','').split(','):
+        if g.strip():ET.SubElement(root,'genre').text=g.strip()
+    for k in ['tmdb','imdb','cinema']:
+        val=e.get(k) if k!='cinema' else e['movie']
+        if val:ET.SubElement(root,'uniqueid',type=k,default='true' if root.find('uniqueid') is None else 'false').text=str(val)
+    ET.SubElement(root,'mpaa').text='UK:'+e['rating']
+    for tag in [e.get('cut'),e.get('edition'),e['technical']['layout']]:
+        if tag:ET.SubElement(root,'tag').text=tag
+    ET.SubElement(root,'videoassettitle').text=e.get('edition') or e.get('cut') or e['file']
+    return ET.tostring(root,encoding='utf-8',xml_declaration=True)
+def embed(c,p,tmp,e):
+    fields={'TITLE':e['title'],'CINEMA_MOVIE_ID':e['movie'],'CINEMA_EDITION_ID':e['id'],'CINEMA_BBFC':e['rating'],'CINEMA_METADATA':json.dumps(e,ensure_ascii=False)}
+    for k,key in [('year','DATE_RELEASED'),('director','DIRECTOR'),('imdb','IMDB'),('tmdb','TMDB'),('plot','SUMMARY'),('genres','GENRE')]:
+        if e.get(k):fields[key]=e[k]
+    editor=cm.tool(c,'mkvpropedit',False) or shutil.which('mkvpropedit')
+    if not editor and cm.tool(c,'mkvmerge',False):
+        candidate=Path(cm.tool(c,'mkvmerge')).with_name('mkvpropedit.exe')
+        if candidate.exists():editor=str(candidate)
+    if editor and p.suffix.lower()=='.mkv':
+        with p.open('rb') as src,tmp.open('xb') as f:
+            while b:=src.read(4<<20):job_control.checkpoint();f.write(b)
+        tags=ET.Element('Tags');tag=ET.SubElement(tags,'Tag');ET.SubElement(tag,'Targets')
+        for k,v in fields.items():
+            n=ET.SubElement(tag,'Simple');ET.SubElement(n,'Name').text=k;ET.SubElement(n,'String').text=v
+        path=tmp.with_suffix('.xml');path.write_bytes(ET.tostring(tags,encoding='utf-8',xml_declaration=True))
+        cm.run_cmd([editor,tmp,'--edit','info','--set','title='+e['title'],'--tags','global:'+str(path)])
+    else:
+        tech=e['technical']
+        require(p.suffix.lower()!='.mkv' or (tech['codec'] in ('ffv1','hevc') and tech['colour'] in ('SDR','Colour unknown') and not tech['signal'] and tech['layout']=='2D'),'Install MKVToolNix with mkvpropedit for this MKV.')
+        cmd=[cm.tool(c,'ffmpeg'),'-v','error','-i',p,'-map','0','-c','copy']
+        for k,v in fields.items():cmd+=['-metadata',k+'='+v]
+        cm.run_cmd(cmd+[tmp])
+    check=cm.probe(c,tmp)
+    tags={k.upper():v for k,v in check['format'].get('tags',{}).items()}
+    require(tags.get('CINEMA_EDITION_ID')==e['id'] and json.loads(tags['CINEMA_METADATA'])==e,'Embedded metadata verification failed.')
+    orig=cm.probe(c,p)
+    def tracks(j):return [(s['codec_type'],s.get('codec_name'),s.get('width'),s.get('height'),s.get('channels')) for s in j['streams']]
+    require(tracks(check)==tracks(orig) and len(check.get('chapters',[]))==len(orig.get('chapters',[])),'Track or chapter change.')
+def library(app):return Path(app.root)/'_CinemaLibrary'
+def eligible(m):return [o for o in m['outputs'] if o.get('verified') and not any(o.get(k) for k in ('sample','video_only','is_stereo_eye'))]
+def plan(app,m,target):
+    o=next((x for x in eligible(m) if x['name']==target),None)
+    require(not target or o,'Select a complete verified edition.')
+    p=Path(o['path'] if o else m['path'])
+    with db(True) as c:
+        d=draft(c,app,m);key='movie:'+moviekey(app,m)
+        movie=read(c,key) or uid();put(c,key,movie)
+        settings=read(c,'settings',{})
+    info={}
+    if o:
+        job=next(j for j in m['jobs'] if j['id']==o['job_id'])
+        info.update(topaz=bool(o['is_topaz']),reference='UHD-detail' in str(job['branch']),branch=job['branch'],source_size=[m['meta'].get('width'),m['meta'].get('height')])
+        if job.get('job_file'):
+            recipe=cm.read_json(Path(job['job_file'])).get('plan',{})
+            if recipe.get('view')=='stereo' and recipe['size']!='native':
+                import editions
+                info.update(layout=editions.FORMATS[recipe['form']],swap=recipe.get('swap',False))
+            info['donor_audio']=any(t.get('donor') and t['kind']=='audio' for t in recipe.get('tracks',[]))
+    if o and o.get('stereo') and 'layout' not in info:info['layout']=o['stereo']
+    return dict(p=str(p),source=m['path'],sig=signature(p),root=str(library(app)),movie=movie,mid=m['id'],data=d,info=info,style=settings.get('style','Detailed'))
+def run(spec):
+    c=cm.config(cm.HERE/'config.json')
+    if 'check' in spec:
+        require(digest(spec['path'])==spec['check'],'SHA-256 mismatch. Inspect the file.');return
+    p=Path(spec['p']);d=spec['data'];require(signature(p)==spec['sig'],'Source changed since selection.')
+    cm.tell('Metadata enrichment')
+    e={k:d[k] for k in PUBLIC if d.get(k)}
+    e.update(movie=spec['movie'],id=uid(),version='1.5.0',technical=describe(c,p,spec['info']))
+    root=Path(spec['root']);folder=root/(slug(d['title'])[:70]+(' ('+d['year']+')' if d.get('year') else ''))
+    require(folder.resolve().parent==root.resolve() and folder!=root,'Invalid title.')
+    folder.mkdir(parents=True,exist_ok=True)
+    require(shutil.disk_usage(folder).free>p.stat().st_size+32*1024**2,'Insufficient space for library copy.')
+    base=name(e,spec['style'])[:max(20,225-len(str(folder)))]
+    for i in range(1,10000):
+        stem=base+(f' [v{i}]' if i>1 else '')
+        if not any((folder/(stem+suffix)).exists() for suffix in ['.mkv','.nfo','.cinema.json','-poster.jpg','-fanart.jpg','-trailer.mp4']):break
+    else:raise ValueError('Too many editions.')
+    e['file']=stem+'.mkv'
+    with tempfile.TemporaryDirectory(dir=root,prefix='_publishing-') as td:
+        tmp=Path(td)/e['file'];embed(c,p,tmp,e)
+        cm.tell('SHA-256 integrity check')
+        e['sha256']=digest(tmp)
+        files=[]
+        for kind in ['poster','fanart']:
+            local=Path(spec['source']).with_name(kind+'.jpg')
+            path=d.get(kind)
+            dest=tmp.with_name(stem+'-'+kind+'.jpg')
+            if local.is_file():shutil.copyfile(local,dest)
+            elif path and re.fullmatch('/[a-zA-Z0-9_-]+[.]jpg',path):
+                try:
+                    with urllib.request.urlopen('https://image.tmdb.org/t/p/'+('w500' if kind=='poster' else 'w1280')+path,timeout=12) as res:
+                        raw=res.read(12582913)
+                        require(len(raw)<=12582912 and raw.startswith(b'\xff\xd8'),'Invalid artwork')
+                        dest.write_bytes(raw)
+                except (OSError,ValueError) as err:cm.tell('Artwork skipped '+str(err))
+            if dest.exists():e[kind]=dest.name;files.append(dest)
+        trail=Path(spec['source']).with_name(Path(spec['source']).stem+'-trailer.mp4')
+        if trail.is_file() and not trail.is_symlink():
+            dest=tmp.with_name(stem+'-trailer.mp4')
+            with trail.open('rb') as src,dest.open('wb') as out:
+                while b:=src.read(4<<20):job_control.checkpoint();out.write(b)
+            files.append(dest);e['trailer']=dest.name;e['trailer_hash']=digest(dest)
+        nfo=tmp.with_suffix('.nfo');nfo.write_bytes(xml(e))
+        meta=tmp.with_suffix('.cinema.json');cm.write_json(meta,e)
+        require(signature(p)==spec['sig'],'Source changed during publication.')
+        job_control.checkpoint();cm.tell('Library publication')
+        made=[]
+        try:
+            for f in files+[nfo,tmp,meta]:
+                dest=folder/f.name;publish(f,dest);made.append(dest)
+            e.update(path=str(folder/tmp.name),sig=signature(folder/tmp.name),mid=spec['mid'],policy={k:d[k] for k in PRIVATE if k in d})
+            if e.get('trailer'):e['trailer_sig']=signature(folder/e['trailer'])
+            with db(True) as con:put(con,'edition:'+e['id'],e)
+        except BaseException:
+            for f in made:f.unlink(missing_ok=True)
+            raise
+        cm.tell('Published '+e['path'])
+def queue(app,m,spec):
+    key=uuid.uuid4().hex[:12]
+    path=DATA/'publications'/(key+'.json');cm.write_json(path,spec)
+    with app.cv:
+        app.queue.append(dict(id=key,source=m['path'],source_id=m['id'],title=m['title']+' · '+('Check integrity' if 'check' in spec else 'Publish edition'),action='publish',options={},created_utc=cm.now(),status='pending',message='Library',log=str(DATA/'logs'/(key+'.log'))))
+        app._save_queue();app.cv.notify_all()
+    return dict(id=key)
+def restore(app):
+    count=0
+    with db(True) as c:
+        for path in library(app).glob('*/*.cinema.json'):
+            e=cm.read_json(path);p=path.with_suffix('').with_suffix('.mkv')
+            if not p.is_file() or p.is_symlink() or p.name!=e.get('file') or read(c,'edition:'+e['id']):continue
+            if not re.fullmatch('[a-f0-9]{64}',e.get('sha256','')):continue
+            for k,ext in [('poster','-poster.jpg'),('fanart','-fanart.jpg'),('trailer','-trailer.mp4')]:
+                if e.get(k)!=p.stem+ext:e.pop(k,None)
+            e.update(path=str(p),sig=signature(p),policy=dict(decision='Blocked'),mid=None)
+            put(c,'edition:'+e['id'],e);count+=1
+    return dict(count=count)
+def admin(app,d):
+    a=d['action']
+    if a=='lookup':return tmdb(d)
+    if a=='restore':return restore(app)
+    if a=='settings':
+        with db(True) as c:
+            settings=read(c,'settings',{})
+            if 'age' in d:
+                require(0<=int(d['age'])<=99,'Check age.')
+                settings.update(autoPublish=bool(d.get('autoPublish')),age=int(d['age']),automatic=d['automatic'],style=d['style'],player=d.get('player',''),volume=d.get('volume',20))
+                put(c,'settings',settings)
+                if d.get('pin'):
+                    require(re.fullmatch('[0-9]{6,12}',d['pin']),'Use 6 to 12 digits.')
+                    salt=secrets.token_hex(16);put(c,'pin',[salt,secure(d['pin'],salt)])
+                    sessions.clear()
+            return dict(settings=settings,locked=bool(read(c,'pin')),editions=list(records(c,'edition:').values()))
+    if a=='policy':
+        with db(True) as c:
+            k='edition:'+d['id'];e=read(c,k);require(e,'Unknown edition.')
+            item=clean(dict(e,**d['fields']))
+            e['policy']={k:item[k] for k in PRIVATE if k in item}
+            if e.get('trailer') and e['policy'].get('trailerApproved'):
+                trailer=Path(e['path']).with_name(e['trailer'])
+                require(digest(trailer)==e.get('trailer_hash'),'Trailer changed.')
+                e['trailer_sig']=signature(trailer)
+            put(c,k,e)
+            if d.get('preferred'):put(c,'preferred:'+e['movie']+':'+d['device'],e['id'])
+        return {}
+    m=app.movie(d['mid'])
+    if a=='load':
+        with db() as c:return dict(fields=draft(c,app,m),outputs=[o['name'] for o in eligible(m)])
+    if a=='verify':
+        with db() as c:e=read(c,'edition:'+d['id'])
+        return queue(app,m,dict(check=e['sha256'],path=e['path']))
+    if a in ('save','publish'):
+        x=clean(d['fields']);x.update(_sig=signature(m['path']),poster=d.get('poster'),fanart=d.get('fanart'))
+        with db(True) as c:put(c,'draft:'+m['id'],x)
+        if a=='publish':return queue(app,m,plan(app,m,d.get('target')))
+        return {}
+    raise ValueError('Unknown action.')
+sessions={};fails=[]
+def secure(pin,salt):return hashlib.pbkdf2_hmac('sha256',pin.encode(),salt.encode(),400000).hex()
+def granted(token):
+    with db() as c:return not read(c,'pin') or sessions.get(token,0)>time.monotonic()
+def login(pin):
+    with db() as c:auth=read(c,'pin')
+    if not auth:return dict(token='')
+    now=time.monotonic();fails[:]=[t for t in fails if t>now-60]
+    require(len(fails)<5,'Wait one minute before trying again.')
+    fails.append(now)
+    require(hmac.compare_digest(secure(pin,auth[0]),auth[1]),'Incorrect PIN.')
+    fails.clear();key=secrets.token_urlsafe(32);sessions[key]=now+3600
+    return dict(token=key)
+def trailer(e):
+    if not e.get('trailer'):return False
+    p=Path(e['path']).with_name(e['trailer'])
+    return p.is_file() and not p.is_symlink() and signature(p)==e.get('trailer_sig')
+def viewer(app,d,token):
+    profile=d.get('profile','Genevieve')
+    require(profile in PROFILES,'Unknown profile.')
+    if profile!='Genevieve':
+        with db() as c:require(read(c,'pin'),'Set a parent PIN in Studio first.')
+        require(granted(token),'Parent PIN required.')
+    action=d.get('action','list')
+    with db(action!='list') as c:
+        settings=read(c,'settings',{})
+        state=read(c,'viewer:'+profile,{})
+        rows=[]
+        for e in records(c,'edition:').values():
+            if not allowed(e,profile,settings) or not valid(e):continue
+            if Path(e['path']).resolve().parent.parent!=library(app).resolve():continue
+            eid=e['id'];key='preferred:'+e['movie']+':'+d.get('device','Titan')
+            cantrail=trailer(e) and (profile=='Ioannis' or e['policy'].get('trailerApproved') is True)
+            if action=='list':
+                row={k:e.get(k) for k in ['movie','id','title','year','cut','edition','rating','plot','technical','file']}
+                row.update(state=state.get(eid,{}),preferred=read(c,key)==eid,trailer=cantrail,poster=bool(e.get('poster')))
+                rows.append(row);continue
+            if d.get('id')!=eid:continue
+            s=state.setdefault(eid,{})
+            if action=='poster':
+                path=Path(e['path']).with_name(e['poster'])
+                require(not path.is_symlink() and path.stat().st_size<=12582912,'Invalid artwork.')
+                return path.read_bytes()
+            if action=='favorite':s['favorite']=not s.get('favorite')
+            elif action=='bookmark':s['seconds']=max(0,min(int(d['seconds']),int(e['technical']['duration'])))
+            elif action in ('play','trailer'):
+                clip=action=='trailer';require(not clip or cantrail,'Trailer restricted.')
+                player=Path(settings.get('player',''))
+                require(player.is_file() and player.name.lower() in ('mpc-be64.exe','mpc-be.exe','mpc-hc64.exe','mpc-hc.exe'),'Set the MPC executable under Family settings.')
+                path=Path(e['path'])
+                if clip:path=path.with_name(e['trailer'])
+                args=[str(player),str(path),'/play','/fullscreen']
+                if not clip:
+                    if s.get('seconds') and d.get('resume'):args+=['/start',str(int(s['seconds'])*1000)]
+                    s['played']=cm.now()
+                    if not d.get('resume'):s['seconds']=0
+                if profile!='Ioannis':args+=['/volume',str(min(100,max(0,int(settings.get('volume',20)))))]
+                subprocess.Popen(args)
+            else:raise ValueError('Unknown viewer command.')
+            put(c,'viewer:'+profile,state)
+            return {}
+        require(action=='list','Unavailable in this profile.')
+        return dict(editions=rows)
+def auto_start(app,task):
+    if task['action'] not in ('edition','run','resume','sbs','audio','topaz_finish','greek'):return None
+    with db() as c:
+        if not read(c,'settings',{}).get('autoPublish'):return None
+    return {o['path'] for o in eligible(app.movie(task['source_id']))}
+def auto_finish(app,task,previous):
+    if previous is None:return
+    m=app.movie(task['source_id'])
+    for out in eligible(m):
+        if out['path'] in previous:continue
+        spec=plan(app,m,out['name'])
+        # New renders require a fresh review. Never copy a private grant to a different cut.
+        spec['data'].update(decision='Blocked',guests=False,family=False,trailerApproved=False)
+        with app.cv:
+            if task.get('cancel_requested'):return
+            queue(app,m,spec)
+            task['message']+=' Publication queued.'
+def childfeed(app):
+    rows=[]
+    with db() as c:
+        for e in records(c,'edition:').values():
+            if not valid(e) or not allowed(e,'Genevieve',read(c,'settings',{})):continue
+            path=Path(e['path'])
+            if path.resolve().parent.parent!=library(app).resolve():continue
+            row=dict(id=e['id'],title=e['title'],rating=e['rating'],file=str(path))
+            if trailer(e) and e['policy'].get('trailerApproved'):row['trailer']=str(path.with_name(e['trailer']))
+            if e.get('poster') and path.with_name(e['poster']).is_file() and not path.with_name(e['poster']).is_symlink():row['poster']=str(path.with_name(e['poster']))
+            rows.append(row)
+    return rows
+def kiosk(handler,route):
+    if route=='/family/':return handler.static('children.html','text/html')
+    rows=childfeed(handler.app)
+    if route=='/family/list':
+        return handler.respond([dict(id=x['id'],title=x['title'],**{k:x['id']+'/'+k for k in ('poster','trailer') if k in x}) for x in rows])
+    if route=='/family/trailers.m3u':
+        content=('#EXTM3U\n'+''.join(x['trailer']+'\n' for x in rows if 'trailer' in x)).encode()
+        handler.send_response(200);handler.send_header('Content-Type','audio/x-mpegurl');handler.send_header('Cache-Control','no-store');handler.send_header('Content-Length',str(len(content)));handler.end_headers();handler.wfile.write(content);return
+    match=re.fullmatch('/family/([a-f0-9-]{36})/(poster|trailer)',route)
+    if not match:return handler.respond({},404)
+    eid,kind=match.groups()
+    path=next((x[kind] for x in rows if x['id']==eid and kind in x),None)
+    if not path:return handler.respond({},404)
+    with Path(path).open('rb') as f:
+        size=os.fstat(f.fileno()).st_size
+        r=re.fullmatch(r'bytes=(\d+)-(\d*)',handler.headers.get('Range',''))
+        start=int(r[1]) if r else 0;end=min(size-1,int(r[2])) if r and r[2] else size-1
+        if start>end:return handler.respond({},416)
+        handler.send_response(206 if r else 200)
+        handler.send_header('Content-Type','image/jpeg' if kind=='poster' else 'video/mp4')
+        handler.send_header('Cache-Control','no-store');handler.send_header('Accept-Ranges','bytes')
+        handler.send_header('X-Content-Type-Options','nosniff')
+        if r:handler.send_header('Content-Range',f'bytes {start}-{end}/{size}')
+        remaining=end-start+1
+        handler.send_header('Content-Length',str(remaining));handler.end_headers();f.seek(start)
+        try:
+            while remaining:
+                b=f.read(min(remaining,1<<18))
+                if not b:break
+                handler.wfile.write(b);remaining-=len(b)
+        except (BrokenPipeError,ConnectionResetError):pass
+if __name__=='__main__':run(cm.read_json(Path(sys.argv[1])))

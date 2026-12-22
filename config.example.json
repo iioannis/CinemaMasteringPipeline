@@ -1,0 +1,42 @@
+{
+  "release": "1.5.0",
+  "library_root": "K:\\Movies",
+  "cleanup_after_success": true,
+  "encoder": {
+    "backend": "x265",
+    "nvenc": {
+      "preset": "p6",
+      "cq": 16
+    },
+    "x265": {
+      "preset": "slow",
+      "crf": 16
+    }
+  },
+  "tools": {
+    "ffmpeg": "C:\\Video Editing Utils\\ffmpeg-9.1-full_build\\bin\\ffmpeg.exe",
+    "ffprobe": "C:\\Video Editing Utils\\ffmpeg-9.1-full_build\\bin\\ffprobe.exe",
+    "mkvmerge": "C:\\Program Files\\MKVToolNix\\mkvmerge.exe",
+    "mkvextract": "C:\\Program Files\\MKVToolNix\\mkvextract.exe",
+    "tsmuxer": "C:\\Video Editing Utils\\tsmuxer-2.6.13-x64\\tsmuxer.exe",
+    "vspipe": "%LOCALAPPDATA%\\Python\\pythoncore-3.15-64\\Scripts\\vspipe.exe",
+    "mvc_plugin": "C:\\Video Editing Utils\\Plugins\\libvsmvc.dll",
+    "tesseract": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
+    "mediainfo": ""
+  },
+  "scratch_root": null,
+  "gpu": {
+    "vulkan_device_index": 0
+  },
+  "stereo": {
+    "archive": false,
+    "auto": true,
+    "after_topaz": true,
+    "form": "half",
+    "swap": false,
+    "keep_eyes": true,
+    "delete_after_topaz": false,
+    "clean_demux": true,
+    "replace": false
+  }
+}

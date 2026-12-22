@@ -1,0 +1,55 @@
+from pathlib import Path
+import tempfile,subprocess,sys,json,shutil,time,os,urllib.request,urllib.error,threading
+with tempfile.TemporaryDirectory() as td:
+ dest=Path(td)/'app';movies=Path(td)/'movies';movies.mkdir()
+ shutil.copytree(Path.cwd(),dest,ignore=shutil.ignore_patterns('dashboard-data','__pycache__','Examples'))
+ os.chdir(dest);sys.path.insert(0,str(dest))
+ cfg=json.loads(Path('config.json').read_text());cfg['library_root']=str(movies);cfg['encoder']['x265']['preset']='ultrafast'
+ Path('config.json').write_text(json.dumps(cfg))
+ subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','testsrc2=s=320x180:d=1:r=24','-f','lavfi','-i','sine=duration=1','-c:v','ffv1','-c:a','flac',str(movies/'Sample.mkv')],check=True)
+ (movies/'poster.jpg').write_bytes(b'fakeposter')
+ (movies/'Sample-trailer.mp4').write_bytes(b'trailer')
+ import dashboard as d
+ app=d.Dashboard();server=d.ThreadingHTTPServer(('127.0.0.1',0),d.Handler);server.app=app
+ threading.Thread(target=server.serve_forever,daemon=True).start()
+ key=''
+ def api(url,p=None):
+    req=urllib.request.Request('http://127.0.0.1:'+str(server.server_port)+'/api/'+url,json.dumps(p).encode() if p!=None else None,headers={'Content-Type':'application/json','X-Cinema':key})
+    try:return json.load(urllib.request.urlopen(req))
+    except urllib.error.HTTPError as ex:print(ex.read());raise
+ while api('state')['scan']['running']:time.sleep(.1)
+ mid=api('movies')['movies'][0]['id']
+ f=api('catalogue',dict(action='load',mid=mid))['fields'];f.update(year='2011',rating='PG',decision='Approved',trailerApproved=True,notes='private')
+ api('catalogue',dict(action='publish',mid=mid,fields=f))
+ for i in range(120):
+    q=api('state')['queue']['items']
+    if q[-1]['status'] in ['failed','completed']:break
+    time.sleep(.15)
+ print(q[-1]['status'],q[-1]['message'])
+ if q[-1]['status']!='completed':print(Path(q[-1]['log']).read_text()[-500:]);raise Exception()
+ api('catalogue',dict(action='settings',pin='123456',style='Standard',automatic=['U'],age=6,autoPublish=True))
+ try:api('movies');raise AssertionError()
+ except urllib.error.HTTPError as ex:assert ex.code==403
+ row=api('viewer',{})['editions'][0]
+ assert 'private' not in str(row)
+ url='http://127.0.0.1:'+str(server.server_port)+'/family/'
+ item=json.load(urllib.request.urlopen(url+'list'))[0]
+ assert 'file' not in item and 'notes' not in item
+ assert urllib.request.urlopen(url+item['poster']).read()==b'fakeposter'
+ assert urllib.request.urlopen(urllib.request.Request(url+item['trailer'],headers={'Range':'bytes=1-3'})).read()==b'rai'
+ assert b'Sample' in urllib.request.urlopen(url+'trailers.m3u').read()
+ key=api('unlock',dict(pin='123456'))['token']
+ api('catalogue',dict(action='policy',id=row['id'],fields=dict(decision='Blocked')))
+ assert not api('viewer',{})['editions']
+ assert json.load(urllib.request.urlopen(url+'list'))==[]
+ try:urllib.request.urlopen(url+item['poster']);raise AssertionError()
+ except urllib.error.HTTPError as ex:assert ex.code==404
+ inv=api('editions',dict(movie_id=mid,action='inventory'))['tracks']
+ api('editions',dict(movie_id=mid,action='queue',tracks=inv,branches=[dict(size='native',form='half',encoder='x265')]))
+ for i in range(120):
+    q=api('state')['queue']['items']
+    if len(q)==3 and q[-1]['status']=='completed':break
+    time.sleep(.12)
+ print([(x['status'],x['message']) for x in q]);assert len(q)==3 and q[-1]['status']=='completed'
+ assert not api('viewer',{})['editions']
+ print('HTTP PASS')

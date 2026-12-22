@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="theme-color" content="#10131c"/>
+  <title>Cinema Mastering Studio</title>
+  <link rel="stylesheet" href="/styles.css?v=150"/>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="branding">
+        <div class="brand-symbol">◉</div>
+        <div><strong>CINEMA</strong><span>MASTERING STUDIO <small id="build" data-version="1.5.0">v1.5.0</small></span></div>
+      </div>
+      <div class="nav-overline">WORKSPACE</div>
+      <nav class="navigation" aria-label="Main">
+        <button class="nav-item active" data-page="overview"><span class="nav-icon">▦</span> Overview</button>
+        <button class="nav-item" data-page="library"><span class="nav-icon">▤</span> Movie library</button>
+        <button class="nav-item" data-page="queue"><span class="nav-icon">☷</span> Processing queue <span id="navQueueBadge" class="nav-count">0</span></button>
+        <button class="nav-item" data-page="settings"><span class="nav-icon">⚙</span> Configuration</button>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="connection"><span class="status-pulse"></span> LOCAL ENGINE ONLINE</div>
+        <div class="sidebar-mini">Windows workstation • Offline workflow</div>
+        <div class="sidebar-mini">No OpenAI API charges</div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div><span class="eyebrow" id="pageEyebrow">CONTROL CENTRE</span><h1 id="pageHeading">Mastering overview</h1></div>
+        <div class="top-actions"><span class="root-path" id="rootPath" data-tip="Current movie library">K:\Movies</span><button id="watch" class="btn btn-primary">Watch</button><button id="family" class="btn btn-outline">Family &amp; library</button><button class="btn btn-outline" id="test3d">3D tests</button><button class="btn btn-outline" id="cancelScan">Stop scan</button><button id="rescanBtn" class="btn btn-outline"><span>↻</span> Scan library</button></div>
+      </header>
+      <div id="notice" class="notice" role="status" hidden></div>
+
+      <section id="page-overview" class="page active">
+        <div id="statCards" class="stats"></div>
+        <div class="overview-split">
+          <article class="panel active-job-panel">
+            <div class="panel-head"><div><span class="eyebrow">CURRENT OPERATION</span><h2>Pipeline activity</h2></div><span class="live-state" id="activeEngineStatus">IDLE</span></div>
+            <div id="activeOverview"><p class="muted">No dashboard jobs are active. An older command-line job will appear when selected in the library.</p></div>
+          </article>
+          <article class="panel queue-mini-panel">
+            <div class="panel-head"><div><span class="eyebrow">UP NEXT</span><h2>Processing queue</h2></div><button class="text-action" data-page="queue">View all →</button></div>
+            <div id="miniQueue"></div>
+          </article>
+        </div>
+        <article class="panel movie-card-section">
+          <div class="panel-head"><div><span class="eyebrow">LIBRARY</span><h2>Recent movies</h2></div><button class="text-action" data-page="library">Open library →</button></div>
+          <div id="overviewMovies" class="table-scroll"></div>
+        </article>
+      </section>
+
+      <section id="page-library" class="page">
+        <div class="panel">
+          <div class="panel-head wrap-head"><div><span class="eyebrow">MOVIE COLLECTION</span><h2>Sources &amp; mastered outputs</h2><p class="small muted" id="scanStatus">Scanning files…</p></div>
+            <div class="filter-controls"><input id="searchMovies" class="field search" placeholder="Films, audio, subtitles" aria-label="Search movies"/>
+              <select class="field" id="ageFilter" aria-label="Classification"><option>All ratings</option><option>Child-friendly</option><option>Approved</option><option>Review</option><option>Supervised</option><option>Blocked</option><option>Unrated</option><option>U</option><option>PG</option><option>12A</option><option>12</option><option>15</option><option>18</option><option>R18</option></select><select id="filterMovies" class="field"><option value="all">All movies</option><option value="unprocessed">No verified playback</option><option value="processed">Playback verified</option><option value="3d">3D sources</option><option value="greek">Greek subtitles</option><option value="nogreek">No Greek tag on source</option><option value="atmos">Atmos tracks</option><option value="8k">8K output</option><option value="4k">4K output</option><option value="hdr">HDR output</option><option value="dv">Dolby Vision source</option><option value="no_topaz">Topaz not done</option><option value="topaz">Topaz completed</option><option value="waiting">Awaiting intervention</option></select></div>
+          </div>
+          <div class="bulkbar"><label><input type="checkbox" id="selectAll"/> <span id="selectionCount">0 selected</span></label>
+            <div class="bulk-actions"><button class="btn btn-outline" id="saveProject">Group editions</button><button id="runSelected" class="btn btn-primary">▶ Run selected</button><button id="topazSelected" class="btn btn-ghost">◇ Legacy Topaz batch</button><button id="addAudio" class="btn btn-outline" data-tip="Select two MKVs to copy a soundtrack to the first edition.">Add audio</button><button id="joinParts" class="btn btn-outline" data-tip="Select two MKV films, check the order and append without re-encoding.">Join two parts</button><button id="clearSelection" class="btn btn-subtle">Clear</button></div></div>
+          <div class="run-options" id="runOptions">
+            <div class="option"><label for="mode">Processing</label><select class="field" id="mode"><option value="free" selected>Free processing</option><option value="passthrough">Original passthrough</option><option value="topaz">Topaz first · lossless handoff</option></select></div>
+            <div class="option"><label for="encoder">Encoder</label><select class="field" id="encoder"><option value="x265">x265 • maximum efficiency</option><option value="nvenc">NVIDIA NVENC • faster</option></select></div>
+            <div class="option"><label for="resolution">Output</label><select class="field" id="resolution" autocomplete="off"><option value="4k" selected>4K · 3840 × 2160</option><option value="8k">8K · 7680 × 4320</option><option value="native">Native resolution</option></select></div>
+            <div class="option"><label for="cadence">Cadence</label><select class="field" id="cadence"><option value="auto">Auto</option><option value="progressive">Progressive</option><option value="ivtc">Inverse telecine</option><option value="deinterlace">Deinterlace</option></select></div>
+            <div class="option"><label for="scope">Render</label><select class="field" id="scope" autocomplete="off"><option value="full" selected>Full movie</option><option value="single">Sample</option><option value="multi">Multiple samples</option></select></div>
+            <div id="clipLength" hidden class="option"><label for="sample">Clip duration (seconds)</label><input class="field" type="number" id="sample" value="30" min="1" max="3600" step="1"/></div>
+            <div id="clipStart" hidden class="option"><label for="sampleAt">Start (HH:MM:SS)</label><input class="field" id="sampleAt" value="00:00:00" maxlength="8" placeholder="00:00:00"/></div>
+            <div class="option"><label for="hdrProfile">HDR profile</label><select class="field" id="hdrProfile" disabled><option value="conservative">Conservative · 250 nits</option><option value="balanced">Balanced · 400 nits</option><option value="aggressive">Aggressive · 600 nits</option></select></div>
+            <label class="toggle-option"><input type="checkbox" id="hdrExperiment"/> Experimental SDR → HDR</label>
+            <label hidden><input type="checkbox" id="skipGreek" checked/> Legacy checkpoint</label>
+            <label class="toggle-option"><input id="extraAudio" type="checkbox"/> 3D · Include latest added soundtrack</label><p class="microcopy"><strong id="clipHint"></strong> 3D playback files include audio. Individual eye archives are silent.</p>
+          </div>
+          <div id="movieTable" class="table-scroll"></div>
+          <div class="table-foot" id="tableFoot"></div>
+        </div>
+        <article class="panel detail-panel" id="detailPanel">
+          <div class="panel-head"><div><span class="eyebrow">MOVIE INSPECTOR</span><h2 id="detailTitle">Select a movie</h2><p class="muted" id="detailSubtitle">Stage timeline, stream metadata, logs, output variants</p></div>
+            <div class="detail-actions"><select id="jobPicker" class="field" aria-label="Select a job" hidden></select><button id="resumeJobBtn" class="btn btn-outline" hidden>▶ Resume job</button><button id="finaliseTopazBtn" class="btn btn-outline" hidden>✓ Finalise Topaz</button><button id="copyHandoffBtn" class="btn btn-subtle" hidden>Copy handoff path</button></div></div>
+          <div id="movieDetailEmpty" class="empty">Choose a movie from the table to inspect its mastering history.</div>
+          <div id="movieDetail" hidden>
+            <button class="btn btn-primary" id="startRestore">Restore &amp; Upscale</button> <button class="btn btn-outline" id="openPlanner">Plan editions &amp; tracks</button> <button id="createSbs" hidden class="btn btn-primary">Create 3D MKV</button> <button class="btn btn-outline" id="copyMovie">Copy details</button> <button id="openSubs" class="btn btn-outline" data-tip="Extract English or embed Greek subtitles into a new MKV.">Greek quick upload</button><div id="branchHistory"></div><div id="audioList"></div><div id="detailMeta" class="metadata-grid"></div>
+            <div class="section-caption">MASTERING PIPELINE · v1.5.0</div>
+            <div class="pipelineLegend" role="group" aria-label="Pipeline colour legend">
+              <strong>Pipeline key</strong>
+              <span style="--key:#68dca4">Complete</span>
+              <span style="--key:#42e3fa">Sample complete</span>
+              <span style="--key:#bb94ff">↻ Can branch</span>
+              <span style="--key:#82b6ff">Available</span>
+              <span style="--key:#ffbf56">Running or waiting</span>
+              <span style="--key:#ff848d">Failed</span><span style="--key:#fce15a">Missing file</span>
+              <span style="--key:#9ba6b7">Skipped or pending</span>
+            </div>
+            <div id="movieTree" class="workflowTree"></div>
+            <div class="progress-head"><strong id="progressText">Waiting for processing</strong><span id="progressEta" class="muted">—</span></div>
+            <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+            <p id="statusWarning" class="warning-inline" hidden></p>
+            <div class="detail-bottom">
+              <div><div class="section-caption">MASTER FILES</div><div id="outputList" class="output-list"></div></div>
+              <div><div class="section-caption">PROVENANCE</div><div id="provenance" class="provenance"></div></div>
+            </div>
+            <div class="console-panel">
+              <div class="console-head"><div><span class="console-indicator"></span> LIVE PROCESS LOG <small id="consoleSource"></small></div>
+                <div class="console-controls"><select class="field compact" id="verbosity"><option value="info">Normal</option><option value="warning">Warnings + errors</option><option value="error">Errors only</option><option value="debug">Verbose / frames</option></select><label class="mini-checkbox"><input type="checkbox" id="autoScroll" checked/> Autoscroll</label><button id="toggleConsole" class="icon-btn">Hide</button></div>
+              </div><div id="consoleLines" class="console-lines"></div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section id="page-queue" class="page">
+        <article class="panel">
+          <div class="panel-head"><div><span class="eyebrow">SERIAL EXECUTION</span><h2>Processing queue</h2><p class="small muted">Runs one movie at a time; Topaz preparation creates handoff files and continues to the next selection.</p></div>
+            <div class="queue-controls"><button class="btn btn-outline" id="cancelAll">Cancel all</button><button class="btn btn-outline" id="pauseQueue">Pause after current</button><button class="btn btn-outline" id="resumeQueue">Resume queue</button><button class="btn btn-subtle" id="clearHistory">Clear history</button></div></div>
+          <div class="queue-statusbar" id="queueStatusBar"></div>
+          <div class="operations" role="status"></div><div id="selectedQueueLog" class="console-panel" hidden>
+            <div class="console-head"><strong id="queueLogTitle"></strong><small id="queueLogStatus"></small><button type="button" class="btn btn-subtle" data-hide-log>Close</button></div>
+            <div id="queueLogLines" class="console-lines"></div>
+          </div><div id="queueTable"></div>
+        </article>
+        <article class="panel note-panel"><span class="eyebrow">TOPAZ WORKFLOW</span><h2>Restoration and finishing</h2>
+<p>Choose Topaz inside Restore &amp; Upscale for source processing or Finishing for a same-size pass. Use the handoff file and select Resume job after exporting. Each pass has its own instructions.</p>
+<p class="muted small">Legacy Topaz batch works on existing masters and uses Finalise Topaz.</p>
+        </article>
+      </section>
+
+      <section id="page-settings" class="page">
+        <article class="panel settings-panel"><div class="panel-head"><div><span class="eyebrow">APPLICATION SETTINGS</span><h2>Mastering configuration</h2></div><span class="pill">Quality-first defaults</span></div>
+          <div class="settings-grid">
+            <label>Movies folder <input id="configRoot" class="field" placeholder="K:\Movies"/></label>
+            <label>Temporary workspace root (optional) <input id="configScratch" class="field" placeholder="Blank = per-movie _MasteringWork"/></label>
+            <label>Default encoder<select id="configEncoder" class="field"><option value="x265">x265 CPU — smaller file / quality-first</option><option value="nvenc">NVIDIA NVENC — accelerated</option></select></label>
+            <label>x265 preset<select id="configX265Preset" class="field"><option>medium</option><option>slow</option><option>slower</option><option>veryslow</option><option>fast</option><option>faster</option></select></label>
+            <label>x265 CRF <input id="configCrf" class="field" type="number" min="0" max="40"/></label>
+            <label>NVENC preset<select id="configNvencPreset" class="field"><option>p4</option><option>p5</option><option>p6</option><option>p7</option></select></label>
+            <label>NVENC CQ <input id="configCq" class="field" type="number" min="0" max="40"/></label>
+            <label>Vulkan device index <input id="configGpu" class="field" type="number" min="0" max="16"/></label>
+          </div>
+          <div class="settings-toggles"><label><input type="checkbox" id="configCleanup"/> Delete completed temporary job workspace (only after validation)</label><label><input type="checkbox" id="configPauseError" checked/> Pause queue on error</label></div>
+          <section class="stereoPrefs"><h3>3D playback and archives</h3><p class="muted">Create a playable 3D MKV now and enhance it later. The optional Topaz workflow needs both eye masters. If you remove them, render them again from the original 3D source.</p>
+          <div class="settings-grid"><label>Playback layout · 8K full and sequential use 4K eyes<select id="stereoForm" class="field"><option value="half">Half SBS</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full">Full SBS [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option></select></label>
+          <label data-tip="Also save a 7680 × 2160 master when both eyes are 3840 wide. Requires extra encoding time and storage."><input type="checkbox" id="archive3d"/> Also save Full SBS archive</label><label><input id="auto3d" type="checkbox" checked/> Automatically create 3D MKV</label>
+          <label><input id="after3d" type="checkbox" checked/> Automatically package enhanced eyes after Topaz</label>
+          <label><input id="swap3d" type="checkbox"/> Swap eyes during packaging</label>
+          <label><input id="keep3d" type="checkbox" checked/> Keep both eye masters for later layouts or Topaz</label>
+          <label><input id="delete3d" type="checkbox"/> Remove new Topaz eye archives after verification</label>
+          <label><input id="demux3d" type="checkbox" checked/> Clean job demux after success</label>
+          <label><input id="replace3d" type="checkbox"/> Update current playback link</label></div>
+          <p class="small muted">Original MVC files and previous playback versions are always preserved. Keeping SDR eyes lets you run Topaz later.</p></section>
+          <details class="tool-settings"><summary>Advanced executable paths</summary><div id="toolFields" class="settings-grid"></div></details>
+          <div class="settings-foot"><p class="muted small">Quality options are not equivalent across encoders: x265 CRF 16 ≠ NVENC CQ 16. Changing settings does not change a job already running in a separate terminal.</p><button id="saveConfig" class="btn btn-primary">Save configuration</button></div>
+        </article>
+        <article class="panel note-panel"><span class="eyebrow">COLOUR MANAGEMENT</span><h2>HDR and Dolby Vision safeguards</h2><p>2D SDR supports native, 4K and 8K paired renders. Profile peaks are nominal signal levels. MVC applies optional HDR during 3D assembly after any Topaz enhancement. HDR/Dolby Vision sources are not automatically enhanced or converted to a new Dolby Vision master. The existing original is preserved. New renders automatically combine both views by default. Check playback on your projector.</p></article>
+      </section>
+      <footer class="footer">Cinema Mastering Studio 1.5.0 · Localhost only · Original movies are never deleted or overwritten</footer>
+    </main>
+  </div>
+<dialog id="catalog"><div class="eyebrow">LIBRARY PUBLICATION</div><h2 id="catHeading">Movie metadata</h2>
+<p id="catMessage" role="status"></p><div id="catBody"></div><div class="bulk-actions"><button class="btn btn-outline" id="catClose">Close</button></div></dialog>
+<dialog id="subtitleAdd">
+<div class="eyebrow">SUBTITLES · NEW PLAYBACK COPY</div><h2 id="subMovie"></h2>
+<p id="existingSubs"></p>
+<label>UTF-8 SRT <input class="field" id="captionFile" type="file" accept=".srt"></label>
+<label>Language code <input class="field" id="captionLang" list="codes" maxlength="3" placeholder="ell, eng, fra…"></label>
+<label>Track title <input class="field" id="captionTitle" placeholder="Optional"></label>
+<label><input type="checkbox" id="captionDefault"> Make this subtitle the default</label>
+<label id="captionDual"><input type="checkbox" id="captionStereo"> Also add a stereo ASS track for both eyes</label>
+<p>Copies existing tracks and chapters. Video stays encoded and the previous MKV is retained.</p>
+<p role="status" id="captionNote"></p>
+<button class="btn btn-outline" data-close>Close</button> <button class="btn btn-primary" id="captionQueue">Queue subtitle copy</button></dialog>
+<dialog id="planner">
+<div class="panel-head"><div><div class="eyebrow">EDITION PLANNER · FULL MOVIE</div><h2 id="planTitle"></h2></div><button class="btn btn-outline" data-close>Close</button></div>
+<label>Source for video and tracks<select id="planBase" class="field"></select></label>
+<p class="small muted">Select a finished MKV for a track-only remux. Changing the source resets this draft. Each edition creates a new file.</p>
+<h3>01　Video branches</h3>
+<div id="planTree" class="workflowTree"></div><div id="lanes"></div>
+<div class="strip" id="moreBranches"></div>
+<h3>02　Shared tracks</h3>
+<p class="small muted">Untick to omit a track. To replace it, untick it and add its replacement. Edit titles and three-letter language codes below. Default applies once per track type. Use the numbered boxes to choose which editions receive each track.</p>
+<div id="trackRows"></div>
+<details open><summary>Prepare subtitles</summary>
+<div class="strip"><label>Extract from original<select class="field" id="extractSource"></select></label><label>OCR language<input id="ocrLang" class="field" value="eng" maxlength="3" data-tip="Tesseract language data must be installed. For Greek use ell."/></label><button class="btn btn-outline" id="exportTrack">Download SRT</button></div>
+<div class="strip"><label>UTF-8 subtitle<input class="field" type="file" id="newTrack" accept=".srt"/></label><label>Language<input id="newLanguage" list="codes" class="field" value="ell" maxlength="3"/></label><label>Optional timing reference<input class="field" type="file" id="timingRef" accept=".srt"/></label><button class="btn btn-outline" id="addTrack">Validate &amp; add</button></div>
+<datalist id="codes"><option value="ell">Greek</option><option value="eng">English</option><option value="fra">French</option><option value="deu">German</option><option value="ita">Italian</option><option value="spa">Spanish</option><option value="por">Portuguese</option><option value="jpn">Japanese</option></datalist>
+<p class="small muted">Stereo adds a second selectable ASS track for SBS or top/bottom. It repeats the text at screen depth. Use a player that honours ASS positioning.</p></details>
+<div id="linkedSources"></div>
+<label><input type="checkbox" id="cutCheck"/> I checked that all donor and reference editions use the same cut.</label>
+<details><summary>Import audio or subtitles and check sync</summary><div class="strip"><label>Donor<select id="planDonor" class="field"></select></label><label>Track<select id="donorIndex" class="field"></select></label><label>Offset (ms)<input class="field" type="number" id="donorOffset" value="0" min="-2000" max="2000"/></label><button class="btn btn-outline" id="planAddAudio">Add track</button></div>
+<div class="strip"><label>Base sound<select class="field" id="anchor"></select></label><label>Donor sound<select class="field" id="guide"></select></label><button class="btn btn-outline" id="analyseSync">Check sync</button>
+<label><input type="checkbox" id="autoSync"/> Recheck and apply automatically before rendering</label></div>
+<p id="syncReport" style="white-space:pre-wrap"></p><small>Positive offsets delay the donor. Check dialogue near the start, middle and end.</small></details>
+<h3>03　Final assembly</h3>
+<div id="summaryPlan"></div>
+<div class="strip"><button id="resetDraft" class="btn btn-outline">Reset draft</button><button id="savePlan" class="btn btn-outline">Save draft</button><button id="queuePlan" class="btn btn-primary">Queue editions</button></div>
+<div class="operations" role="status"></div><div id="planNote" role="status"></div>
+</dialog>
+  <script defer src="/app.js?v=150"></script>
+<dialog id="labDialog"><div class="eyebrow">PROJECTOR CHECK</div><h2>4K stereo test</h2>
+<p>Four seconds of silent SDR. Loop the clip at its exact rate. Check one lens at a time for the matching eye label, clean Greek text and fine lines. Sequential support is experimental. Stop if flickering is uncomfortable.</p>
+<select class="field" id="labForm"><option value="half">Half SBS</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full">Full SBS [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option></select>
+<label><input id="labSwap" type="checkbox"/> Reverse eye order</label><div class="operations" role="status"></div><p id="labStatus" style="overflow-wrap:anywhere"></p>
+<div class="bulk-actions"><button class="btn btn-outline" data-close>Close</button><button class="btn btn-primary" id="makeTest">Generate clip</button></div></dialog>
+<dialog id="outputManager" aria-labelledby="manageTitle"><h2 id="manageTitle">Output history</h2>
+<p class="muted">Retirement hides a branch and keeps its files. Deletion permanently removes one MKV. Restoring a branch cannot recover deleted files.</p>
+<div id="managedFiles"></div><p role="alert" id="manageError"></p><button class="btn btn-outline" type="button" data-close>Close</button></dialog>
+<dialog id="rerunDialog" aria-labelledby="rerunHeading">
+<div class="eyebrow">PICTURE MASTER</div><h2 id="rerunHeading">Restore &amp; Upscale</h2>
+<p id="rerunSource"></p><p id="reuseNote" class="microcopy"></p>
+<fieldset id="sourceSettings"><legend>1 · Restore &amp; Upscale</legend><div class="recipeGrid">
+<label>Engine / model<select class="field" id="recipeModel"><option value="Conventional">FFmpeg · Lanczos</option><option value="Proteus">Topaz · Proteus</option><option value="Iris">Topaz · Iris</option><option value="Starlight">Topaz · Starlight</option><option value="Other Topaz">Other Topaz</option></select></label><label>Output<select class="field" id="rerunSize" autocomplete="off"><option value="4k" selected>4K · 3840 × 2160</option><option value="8k">8K · 7680 × 4320</option><option id="rerunNative" value="native">Native resolution</option></select></label>
+<label>Cadence<select class="field" id="rerunCadence"><option value="auto">Auto</option><option value="progressive">Progressive</option><option value="ivtc">Inverse telecine</option><option value="deinterlace">Deinterlace</option></select></label>
+<label>Restoration preset<select class="field" id="recipePreset"><option value="Faithful">Faithful</option><option value="Modern Blu-ray">Modern Blu-ray</option><option value="CGI animation">CGI animation</option><option value="Hand-drawn animation">Hand-drawn animation</option><option value="Film restoration">Film restoration</option><option value="DVD">DVD</option><option value="Compressed">Compressed</option><option value="Custom">Custom</option></select></label><label>Deblocking<select class="field" id="recipeblock"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>Noise / grain reduction<select class="field" id="recipenoise"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>Debanding<select class="field" id="recipeband"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>Detail enhancement<select class="field" id="recipedetail"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label></div>
+<p class="muted" id="modelHint"></p>
+</fieldset><fieldset><legend>Run range</legend><label><input type="checkbox" id="recipeRetain"> Keep FFV1 checkpoints for independent reruns</label>
+<p class="muted">Intermediate FFV1 files can need terabytes even with retention off. Stopping early always saves that stage. Try a short clip first.</p>
+<label><input type="checkbox" id="rerunSample"> Test clip only</label>
+<div id="rerunRange" hidden><label>Start (seconds)<input class="field" type="number" id="rerunAt" required min="0"></label>
+<label>Duration (seconds)<input class="field" type="number" id="rerunLength" required min="1" max="3600"></label><label>End (seconds)<input class="field" type="number" id="rerunEnd" required min="1"></label></div>
+</fieldset>
+<fieldset id="finishSettings"><legend>2 · Finishing</legend><label><input id="stageTopaz" type="checkbox"> Manual Topaz enhancement at the same size before fine adjustments</label><div class="recipeGrid"><label>Sharpening<select class="field" id="recipesharp"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>Add fine grain<select class="field" id="recipegrain"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>Contrast<select class="field" id="recipecontrast"><option value="-3">-3</option><option value="-2">-2</option><option value="-1">-1</option><option value="0">Neutral</option><option value="1">+1</option><option value="2">+2</option><option value="3">+3</option></select></label><label>Saturation<select class="field" id="recipesaturation"><option value="-3">-3</option><option value="-2">-2</option><option value="-1">-1</option><option value="0">Neutral</option><option value="1">+1</option><option value="2">+2</option><option value="3">+3</option></select></label></div><p class="muted">These adjustments run after scaling and before HDR. Added grain is synthetic.</p></fieldset>
+<fieldset id="hdrSettings"><legend>3 · HDR processing</legend><div class="recipeGrid"><label><input type="checkbox" id="rerunHDR"> Experimental SDR → HDR</label>
+<label>HDR profile<select class="field" id="rerunProfile" disabled><option value="conservative">Conservative · 250 nits</option><option value="balanced">Balanced · 400 nits</option><option value="aggressive">Aggressive · 600 nits</option></select></label>
+</div></fieldset>
+<fieldset id="motionSettings"><legend>4 · Motion processing</legend><div class="recipeGrid">
+<label><span id="rateLabel">Frame rate</span><select id="stageRate" class="field"><option value="source">Keep original</option><option value="24000/1001">23.976 fps</option><option value="24">24 fps</option><option value="25">25 fps</option><option value="30000/1001">29.97 fps</option><option value="30">30 fps</option><option value="48">48 fps</option><option value="50">50 fps</option><option value="60000/1001">59.94 fps</option><option value="60">60 fps</option></select></label>
+<label>Method<select id="stageMethod" class="field"><option value="repeat">Repeat / drop</option><option value="interpolate">Motion interpolation</option></select></label></div>
+<p class="muted">Matching rates pass through. Interpolation only adds frames when raising the rate. Check for artefacts and possible banding on HDR.</p></fieldset>
+<fieldset id="encodeSettings"><legend>5 · Create MKV</legend><div class="recipeGrid"><label>Encoder<select class="field" id="rerunEncoder"><option value="x265">x265 • maximum efficiency</option><option value="nvenc">NVIDIA NVENC • faster</option></select></label>
+
+<label id="stageLayoutRow">3D layout<select id="stageLayout" class="field"><option value="half">Half SBS</option><option value="full">Full SBS [Experimental]</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option></select></label><label id="stageSwapRow"><input id="stageSwap" type="checkbox"> Swap eyes</label>
+<label id="rerunSoundRow"><input type="checkbox" id="rerunSound"> Include latest added soundtrack</label>
+</div></fieldset>
+<label>Run through<select id="stageStop" class="field"><option value="restore">Restore &amp; Upscale</option><option value="finish">Finishing</option><option value="hdr">HDR processing</option><option value="motion">Motion processing</option><option value="encode" selected>Create MKV, mux and verify</option></select></label>
+<p role="alert" id="rerunError"></p>
+<div class="bulk-actions"><button type="button" class="btn btn-subtle" data-close>Cancel</button><button type="button" class="btn btn-primary" id="rerunSubmit">Queue new render</button></div></dialog>
+<dialog id="sbsDialog" ><div class="eyebrow">STEREO OUTPUT</div><h2>Create 3D MKV</h2>
+<p id="sbsSource"></p>
+<label>3D layout · v1.5.0<select id="sbsForm" class="field"><option value="half">Half SBS</option><option value="full">Full SBS [Experimental]</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option></select></label>
+<label><input id="clipOn" type="checkbox"> Test clip only</label>
+<fieldset hidden id="clipBox"><legend>Time in seconds from movie start</legend>
+<div style="display:flex;gap:10px;flex-wrap:wrap">
+<label>Start offset<input class="field" id="sbsClipStart" type="number" min="0" value="0"></label>
+<label>Duration<input class="field" id="clipLen" type="number" min="1" value="300"></label>
+<label>End<input class="field" id="clipEnd" type="number" min="1" value="300"></label></div>
+<button type="button" id="oneMin">1 min</button> <button type="button" id="fiveMin">5 min</button>
+<output id="clipRead"></output><p>Separate sample with source audio. Chapters and subtitles omitted.</p></fieldset>
+<label id="motionRow" hidden>Per-eye cadence<select id="motion" class="field"><option value="repeat">Frame repetition / drop</option><option value="motion">Motion interpolation (slow)</option><option value="topaz">Use manual Topaz exports</option></select><span id="topazHelp"></span></label><p id="sbsSize"  class="muted"></p><label><input id="swapEye" type="checkbox"/> Swap left and right eyes</label>
+<p id="sbsInfo"></p><p class="muted">Both eyes are encoded together. Check a sample using the matching projector mode. This file does not use Blu-ray MVC frame packing.</p>
+<div class="bulk-actions"><button class="btn btn-subtle" data-close>Cancel</button><button class="btn btn-primary" id="queueSbs">Queue 3D MKV</button></div></dialog>
+<dialog id="audioDialog"><div class="eyebrow">SOUNDTRACK TRANSFER</div><h2>Add audio to a new MKV</h2>
+<p id="audioTarget"></p><button id="swapAudio" class="btn btn-outline">⇅ Swap editions</button>
+<label>Track to copy<select class="field" id="audioTrack"></select></label>
+<label>Delay in milliseconds<input id="audioDelay" class="field" value="0" type="number" step="1" min="-2000" max="2000"/></label>
+<p class="muted">Positive delay plays the added track later. The target retains its existing tracks. The new soundtrack is selectable. Check dialogue near the start and end.</p>
+<label><input type="checkbox" id="sameCut"/> I checked that both editions have the same cut.</label>
+<div class="bulk-actions"><button class="btn btn-subtle" data-close>Cancel</button><button id="queueAudio" class="btn btn-primary">Queue audio copy</button></div></dialog>
+<dialog id="joinDialog"><h2>Join two MKV parts</h2>
+<p>Check the playback order. Both originals stay in place.</p>
+<ol id="partsList"></ol><button id="swapParts" class="btn btn-outline">⇅ Swap order</button>
+<p class="muted">The new file appears beside part 1. Track layouts must match. Any intermission or credits are retained.</p>
+<div class="bulk-actions"><button class="btn btn-subtle" data-close>Cancel</button><button class="btn btn-primary" id="confirmJoin">Queue join</button></div></dialog>
+<dialog id="greekDialog" aria-labelledby="subTitle">
+<div class="eyebrow">SUBTITLE MANAGER</div><h2 id="subTitle"></h2>
+<label>Embed into<select class="field" id="subTarget" data-tip="Select the original or a full-film job. Original files stay unchanged."></select></label>
+<p id="subtitleTarget" class="muted small"></p>
+<section><strong>1 · Prepare English subtitles</strong>
+<select class="field" id="englishTrack" aria-label="English source track" data-tip="Choose full dialogue. Forced tracks usually contain only foreign dialogue or signs."></select>
+<div class="bulk-actions"><button class="btn btn-outline" id="extractEnglish">Extract English</button><button class="btn btn-outline" id="downloadEnglish" disabled>Download English SRT</button></div>
+<div class="operations" role="status"></div><p role="status" id="extractStatus"></p>
+<details><summary>Use an English SRT you already have</summary><input type="file" class="field" id="referenceFile" accept=".srt" data-tip="Use a saved reference to compare every timestamp without another extraction."/></details>
+</section>
+<section><strong>2 · Check the Greek translation</strong>
+<label>Greek SRT · UTF-8 · up to 4 MiB<input class="field" id="greekFile" type="file" accept=".srt"/></label>
+<button id="validateGreek" class="btn btn-outline">Validate translation</button>
+<p role="status" id="validationStatus"></p>
+<label><input type="checkbox" id="defaultGreek" autocomplete="off" data-tip="When enabled, unset the previous subtitle defaults and mark Greek as the default in the new MKV."/> Set Greek as default</label>
+<label><input type="checkbox" id="cleanGreek" autocomplete="off" checked data-tip="Delete the dashboard’s temporary Greek copy after the embedded track has been read back. Your own files remain untouched."/> Delete temporary upload after verification</label>
+</section>
+<div class="bulk-actions"><button class="btn btn-subtle" data-close>Close</button><button id="confirmGreek" class="btn btn-primary" disabled>Embed Greek subtitles</button></div></dialog>
+<div id="fieldHelp" role="tooltip" hidden></div></body>
+</html>

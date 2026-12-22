@@ -1,0 +1,64 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chapel Cinema</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:4vw 6vw;max-width:1700px;color:#f5f4ed;background:radial-gradient(ellipse at top left,#1c303c,#0a1019 68%) fixed;font:17px/1.5 system-ui}header,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between}b,small{color:#e0bf85;letter-spacing:.13em;text-transform:uppercase;font-size:13px}h1{font:normal clamp(33px,4vw,70px) Georgia;margin:38px 0 24px}button,input,select,a{font:inherit;color:inherit;background:#182634;border:1px solid #3a5262;padding:10px 16px;border-radius:10px;cursor:pointer;text-decoration:none}button:hover,button:focus,a:hover{border-color:#edc684}#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:25px;margin-top:24px}.card{padding:0;text-align:left;background:none;border:0}.art{aspect-ratio:2/3;width:100%;border-radius:11px;background:linear-gradient(140deg,#324954,#182532);display:grid;place-items:center;overflow:hidden;padding:0 12px;font:25px Georgia;text-align:center;margin-bottom:12px}.art img{width:100%;height:100%;object-fit:cover}.art:has(img){padding:0}.card:hover .art{outline:2px solid #ecc888}.primary{background:#e8c588;color:#131c25;font-weight:650}dialog{background:#111e2b;color:inherit;width:min(760px,94vw);padding:30px;border:1px solid #425561;border-radius:14px}dialog::backdrop{background:#02060bdb}p{color:#becdd7}#msg,#warning{color:#ffcb98}.version{border-top:1px solid #394859;padding:18px 0;overflow-wrap:anywhere}button{min-height:44px}
+</style>
+<header><b>The Old Methodist Chapel · Cinema</b><nav><select id="device"><option>Titan</option><option>TV</option><option>Tablet</option></select><button id="leave">Switch profile</button><a href="/">Studio</a></nav></header>
+<h1 id="heading">Who's watching?</h1>
+<nav id="people"></nav><nav id="controls" hidden><input type="search" id="search" placeholder="Find a film"><select id="filter"><option>All films</option><option>Favourites</option><option>Continue watching</option><option>Recently played</option></select></nav>
+<p id="msg"></p><main id="grid"></main>
+<dialog id="dialog"><form method="dialog"><button>Close</button></form><div id="body"></div><p id="warning"></p></dialog>
+<style>[hidden]{display:none!important}</style>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+let profile='',token='',list=[],generation=0,images=[];
+async function post(url,d){
+ const r=await fetch('/api/'+url,{method:'POST',headers:{'Content-Type':'application/json','X-Cinema':token},body:JSON.stringify(d)});
+ if(r.headers.get('Content-Type')==='image/jpeg')return r.blob();
+ const j=await r.json();if(!r.ok)throw Error(j.error);return j
+}
+const act=(action,id,more={})=>post('viewer',{profile,device:$('device').value,action,id,...more});
+function attempt(fn){return async()=>{try{$('msg').textContent=$('warning').textContent='';await fn()}catch(err){$( $('dialog').open?'warning':'msg').textContent=err.message}}}
+function clear(){generation++;images.forEach(x=>URL.revokeObjectURL(x));images=[];$('grid').replaceChildren()}
+async function reset(){
+ clear();$('dialog').close();$('body').replaceChildren();profile=token='';list=[];$('controls').hidden=true;$('people').hidden=false;$('search').value='';$('filter').selectedIndex=0;$('heading').textContent="Who's watching?";$('msg').textContent='';await post('lock',{})
+}
+$('leave').onclick=attempt(reset);
+for(const who of ['Genevieve','Family','Guests','Ioannis']){
+ const b=document.createElement('button');b.textContent=who;$('people').append(b);
+ b.onclick=attempt(async()=>{
+  async function enter(){const g=++generation;profile=who;const r=await act('list');if(g!==generation)return;list=r.editions;$('dialog').close();$('body').replaceChildren();$('heading').textContent=who+' · Films';$('people').hidden=true;$('controls').hidden=false;draw()}
+  if(who==='Genevieve'){await post('lock',{});token='';return enter()}
+  $('body').innerHTML='<h2>Parent access</h2><input type="password" id="pin" inputmode="numeric" placeholder="Parent PIN"><button id="enter">Enter</button>';$('dialog').showModal();$('pin').focus();
+  $('enter').onclick=attempt(async()=>{token=(await post('unlock',{pin:$('pin').value})).token;await enter()})
+ })
+}
+function draw(){
+ clear();const g=generation,f=$('filter').selectedIndex,groups=new Map();
+ for(const e of [...list].sort((a,b)=>f===3?(b.state.played||'').localeCompare(a.state.played||''):Number(b.preferred)-Number(a.preferred))){
+ if(!e.title.toLowerCase().includes($('search').value.toLowerCase())||f&&![true,e.state.favorite,e.state.seconds,e.state.played][f])continue;
+ if(!groups.has(e.movie))groups.set(e.movie,[]);groups.get(e.movie).push(e)}
+ $('msg').textContent=groups.size?'':'No films to show.';
+ for(const editions of groups.values()){
+ const e=editions[0],b=document.createElement('button');b.className='card';b.innerHTML='<div class="art">'+esc(e.title)+'</div>'+esc(e.title)+'<br><small>'+esc(e.year)+' · '+esc(e.rating)+' · '+editions.length+' version'+(editions.length>1?'s':'')+'</small>';
+ b.onclick=()=>detail(editions);$('grid').append(b);
+ if(e.poster)act('poster',e.id).then(blob=>{if(g!==generation)return;const img=new Image();img.src=URL.createObjectURL(blob);images.push(img.src);b.firstChild.replaceChildren(img)}).catch(()=>{})
+ }}
+function detail(editions){
+ const e=editions[0];$('body').innerHTML='<h2>'+esc(e.title)+'</h2><p>'+esc(e.plot)+'</p>';$('warning').textContent='';
+ for(const v of editions){
+ const t=v.technical,box=document.createElement('div');box.className='version';box.innerHTML='<b>'+esc([v.preferred?'★':'',v.cut,v.edition,v.rating].filter(Boolean).join(' · '))+'</b><p>'+esc([t.width+'×'+t.height,t.layout,t.colour,t.audio.map(a=>a.label+' '+a.language).join(', '),'Subtitles '+(t.subtitles.map(a=>a.language).join(', ')||'none')].join(' · '))+'</p>';
+ const line=document.createElement('div');line.className='line';box.append(line);$('body').append(box);
+ const add=(text,action,more={},style='')=>{const b=document.createElement('button');b.className=style;b.textContent=text;line.append(b);b.onclick=attempt(async()=>{
+ if(action==='bookmark'){let n=prompt('Playback position in seconds. Enter 0 to clear.',v.state.seconds||0);if(n===null)return;more.seconds=Number(n)}
+ await act(action,v.id,more);if(['play','trailer'].includes(action))$('warning').textContent='Sent to the cinema PC.';
+ await refresh();if(['favorite','bookmark'].includes(action))detail(list.filter(a=>a.movie===e.movie))
+ })};
+ add('▶ Play','play',{},'primary');if(v.state.seconds)add('Resume · '+Math.floor(v.state.seconds/60)+'m','play',{resume:true});
+ if(v.trailer)add('Trailer','trailer');add(v.state.favorite?'★ Favourite':'☆ Favourite','favorite');add('Bookmark','bookmark')
+ }
+ if(!$('dialog').open)$('dialog').showModal()
+}
+async function refresh(){if(!profile)return;const g=generation,r=await act('list');if(g!==generation)return;list=r.editions;draw()}
+$('device').onchange=attempt(refresh);$('search').oninput=$('filter').onchange=draw;
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+</script></html>
