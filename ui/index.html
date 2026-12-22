@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="theme-color" content="#10131c"/>
   <title>Cinema Mastering Studio</title>
-  <link rel="stylesheet" href="/styles.css?v=150"/>
+  <link rel="stylesheet" href="/styles.css?v=151"/>
 </head>
 <body>
   <div class="shell">
     <aside class="sidebar">
       <div class="branding">
         <div class="brand-symbol">◉</div>
-        <div><strong>CINEMA</strong><span>MASTERING STUDIO <small id="build" data-version="1.5.0">v1.5.0</small></span></div>
+        <div><strong>CINEMA</strong><span>MASTERING STUDIO <small id="build" data-version="1.5.1">v1.5.1</small></span></div>
       </div>
       <div class="nav-overline">WORKSPACE</div>
       <nav class="navigation" aria-label="Main">
@@ -82,7 +82,7 @@
           <div id="movieDetailEmpty" class="empty">Choose a movie from the table to inspect its mastering history.</div>
           <div id="movieDetail" hidden>
             <button class="btn btn-primary" id="startRestore">Restore &amp; Upscale</button> <button class="btn btn-outline" id="openPlanner">Plan editions &amp; tracks</button> <button id="createSbs" hidden class="btn btn-primary">Create 3D MKV</button> <button class="btn btn-outline" id="copyMovie">Copy details</button> <button id="openSubs" class="btn btn-outline" data-tip="Extract English or embed Greek subtitles into a new MKV.">Greek quick upload</button><div id="branchHistory"></div><div id="audioList"></div><div id="detailMeta" class="metadata-grid"></div>
-            <div class="section-caption">MASTERING PIPELINE · v1.5.0</div>
+            <div class="section-caption">MASTERING PIPELINE · v1.5.1</div>
             <div class="pipelineLegend" role="group" aria-label="Pipeline colour legend">
               <strong>Pipeline key</strong>
               <span style="--key:#68dca4">Complete</span>
@@ -154,7 +154,7 @@
         </article>
         <article class="panel note-panel"><span class="eyebrow">COLOUR MANAGEMENT</span><h2>HDR and Dolby Vision safeguards</h2><p>2D SDR supports native, 4K and 8K paired renders. Profile peaks are nominal signal levels. MVC applies optional HDR during 3D assembly after any Topaz enhancement. HDR/Dolby Vision sources are not automatically enhanced or converted to a new Dolby Vision master. The existing original is preserved. New renders automatically combine both views by default. Check playback on your projector.</p></article>
       </section>
-      <footer class="footer">Cinema Mastering Studio 1.5.0 · Localhost only · Original movies are never deleted or overwritten</footer>
+      <footer class="footer">Cinema Mastering Studio 1.5.1 · Localhost only · Original movies are never deleted or overwritten</footer>
     </main>
   </div>
 <dialog id="catalog"><div class="eyebrow">LIBRARY PUBLICATION</div><h2 id="catHeading">Movie metadata</h2>
@@ -196,7 +196,7 @@
 <div class="strip"><button id="resetDraft" class="btn btn-outline">Reset draft</button><button id="savePlan" class="btn btn-outline">Save draft</button><button id="queuePlan" class="btn btn-primary">Queue editions</button></div>
 <div class="operations" role="status"></div><div id="planNote" role="status"></div>
 </dialog>
-  <script defer src="/app.js?v=150"></script>
+  <script defer src="/app.js?v=151"></script>
 <dialog id="labDialog"><div class="eyebrow">PROJECTOR CHECK</div><h2>4K stereo test</h2>
 <p>Four seconds of silent SDR. Loop the clip at its exact rate. Check one lens at a time for the matching eye label, clean Greek text and fine lines. Sequential support is experimental. Stop if flickering is uncomfortable.</p>
 <select class="field" id="labForm"><option value="half">Half SBS</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full">Full SBS [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option></select>
@@ -237,7 +237,7 @@
 <div class="bulk-actions"><button type="button" class="btn btn-subtle" data-close>Cancel</button><button type="button" class="btn btn-primary" id="rerunSubmit">Queue new render</button></div></dialog>
 <dialog id="sbsDialog" ><div class="eyebrow">STEREO OUTPUT</div><h2>Create 3D MKV</h2>
 <p id="sbsSource"></p>
-<label>3D layout · v1.5.0<select id="sbsForm" class="field"><option value="half">Half SBS</option><option value="full">Full SBS [Experimental]</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option></select></label>
+<label>3D layout · v1.5.1<select id="sbsForm" class="field"><option value="half">Half SBS</option><option value="full">Full SBS [Experimental]</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option></select></label>
 <label><input id="clipOn" type="checkbox"> Test clip only</label>
 <fieldset hidden id="clipBox"><legend>Time in seconds from movie start</legend>
 <div style="display:flex;gap:10px;flex-wrap:wrap">

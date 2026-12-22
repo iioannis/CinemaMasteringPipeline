@@ -1085,7 +1085,7 @@ def log_level(line:str)->str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version='CinemaMasteringStudio/1.5.0'
+    server_version='CinemaMasteringStudio/1.5.1'
     def log_message(self,fmt,*args):
         # Avoid noisy request access logs; errors still appear.
         if self.path.startswith('/api/'):return
@@ -1252,8 +1252,8 @@ def main():
     with exclusive_gui_lock():
         html=(ASSET_DIR/'index.html').read_text(encoding='utf8')
         js=(ASSET_DIR/'app.js').read_text(encoding='utf8')
-        if 'data-version="1.5.0"' not in html or 'class="fork"' not in js or 'filmGraph' not in js or '.graph122' not in (ASSET_DIR/'styles.css').read_text(encoding='utf8'):
-            raise SystemExit('Mixed dashboard files. Extract v1.5.0 into a new folder.')
+        if 'data-version="1.5.1"' not in html or 'class="fork"' not in js or 'filmGraph' not in js or '.graph122' not in (ASSET_DIR/'styles.css').read_text(encoding='utf8'):
+            raise SystemExit('Mixed dashboard files. Extract v1.5.1 into a new folder.')
         from lifecycle import ManagedServer
         class Server(ManagedServer,ThreadingHTTPServer):daemon_threads=True
         try:server=Server(('127.0.0.1',a.port),Handler)
@@ -1261,7 +1261,7 @@ def main():
         app=Dashboard()
         server.app=app
         link=f'http://127.0.0.1:{server.server_port}'
-        print('Cinema Mastering Studio v1.5.0 running: '+link,flush=True)
+        print('Cinema Mastering Studio v1.5.1 running: '+link,flush=True)
         print('LOCAL ONLY. Existing command-line jobs are not interrupted.',flush=True)
         if not a.no_browser:threading.Timer(0.6,lambda:webbrowser.open(link)).start()
         try:
