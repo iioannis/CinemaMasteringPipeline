@@ -1169,6 +1169,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.reject_request():return
+        if getattr(self.server,'draining',False):
+            return self.respond({'error':'Deploying an update. Reconnect shortly.'},503)
         try:
             length=int(self.headers.get('Content-Length','0'))
             if length<0 or length>16*1024*1024 or 'application/json' not in self.headers.get('Content-Type',''):
@@ -1252,7 +1254,8 @@ def main():
         js=(ASSET_DIR/'app.js').read_text(encoding='utf8')
         if 'data-version="1.5.0"' not in html or 'class="fork"' not in js or 'filmGraph' not in js or '.graph122' not in (ASSET_DIR/'styles.css').read_text(encoding='utf8'):
             raise SystemExit('Mixed dashboard files. Extract v1.5.0 into a new folder.')
-        class Server(ThreadingHTTPServer):daemon_threads=True
+        from lifecycle import ManagedServer
+        class Server(ManagedServer,ThreadingHTTPServer):daemon_threads=True
         try:server=Server(('127.0.0.1',a.port),Handler)
         except OSError as exc:raise SystemExit(f'Cannot open port {a.port}. Close the other dashboard first. {exc}')
         app=Dashboard()
@@ -1261,7 +1264,9 @@ def main():
         print('Cinema Mastering Studio v1.5.0 running: '+link,flush=True)
         print('LOCAL ONLY. Existing command-line jobs are not interrupted.',flush=True)
         if not a.no_browser:threading.Timer(0.6,lambda:webbrowser.open(link)).start()
-        try:server.serve_forever()
+        try:
+            with server.register(APP_DIR):
+                server.serve_forever(poll_interval=0.25)
         except KeyboardInterrupt:print('\nDashboard stopped. External CLI jobs are unaffected.')
         finally:server.server_close()
 
