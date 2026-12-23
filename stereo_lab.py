@@ -26,7 +26,9 @@ def make(c,form,seconds=4,swap=False,folder=None):
     root.mkdir(exist_ok=True)
     name=ed.FORMATS[form]+('-RL' if swap else '-LR')
     dest=root/(name+'.mkv')
-    if dest.exists():raise ValueError('Move the previous test first: '+str(dest))
+    if dest.exists():
+        import uuid
+        dest=root/(name+'-'+uuid.uuid4().hex[:6]+'.mkv')
     fps=RATES.get(form,Fraction(48))/2
     with tempfile.TemporaryDirectory(dir=root) as td:
         tmp=Path(td)
@@ -40,6 +42,11 @@ def make(c,form,seconds=4,swap=False,folder=None):
             side='LEFT' if left else 'RIGHT'
             color='0x15344a' if left else '0x453248'
             vf=f'color=c={color}:s=3840x2160:r={fps},drawgrid=w=240:h=240:t=2:c=white@0.22'
+            # Common frame, zero-parallax centre and opposing test disparities.
+            vf+=',drawbox=x=0:y=0:w=iw:h=ih:t=10:c=white'
+            for n,off in enumerate((-32,0,32)):
+                x=960*(n+1)+(off if left else -off)
+                vf+=f',drawbox=x={x-70}:y=495:w=140:h=140:t=fill:c=yellow'
             for j in (1,2,4):
                 vf+=f",drawtext=fontfile=test.ttf:text='{j} px':fontsize=64:x={600*j}:y=1100:fontcolor=white"
                 for x in range(0,480,2*j):

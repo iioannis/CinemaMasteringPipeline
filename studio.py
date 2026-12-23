@@ -334,7 +334,7 @@ def run(c,o):
     if pair:
         if w>4096 and (o['form'].startswith('full') or o['form'] in ed.lab.RATES):w,h=3840,2160
         w,h,mode=ed.geometry(w,h,o['form'])
-        if o['form'] in ed.lab.RATES:mode=''
+        if o['form'] in ed.lab.RATES or o['form'] in ed.PLAIN:mode=''
     tmpid='edition-'+o['id']
     dest=root/(src.stem+'__'+o['label'].replace(' ','-')+'-'+o['id']+'.mkv')
     with tempfile.TemporaryDirectory(dir=root,prefix='_Edition-') as td:

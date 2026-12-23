@@ -42,7 +42,7 @@ class Media(unittest.TestCase):
             eye=self.out/f'Test_{side}_eye_demo.mkv'
             self.ffrun('-i',self.src,'-map','0:v','-c','copy',eye);eyes.append({'path':str(eye)})
         job={'source_analysis':{'source':cm.file_descriptor(self.src)},'outputs':eyes}
-        for form in editions.FORMATS:
+        for form in editions.FORMATS.keys()-editions.RASTERS.keys():
             dest=self.out/(form+'.mkv')
             editions.pack(self.c,self.src,job,dest,form,'x265',expand=True,clip=[1,2])
             tracks=[x['tags'] for x in cm.probe(self.c,dest)['streams'] if x['codec_type']=='audio']
@@ -152,3 +152,25 @@ class Media(unittest.TestCase):
         self.assertEqual(new['status'],'completed')
         Path(old['checkpoints']['finish'][0]['path']).unlink()
         with self.assertRaises(ValueError):self.go(r,'missing')
+
+    def test_raster_and_repair(self):
+        eyes=[]
+        for side,color in [('left','red'),('right','blue')]:
+            p=self.out/f'flat_{side}_eye.mkv'
+            self.ffrun('-f','lavfi','-i',f'color={color}:s=320x180:r=24:d=0.13','-c:v','ffv1',p)
+            eyes.append(dict(path=str(p)))
+        j=dict(sample=1,source_analysis=dict(source=cm.file_descriptor(self.src)),outputs=eyes)
+        for form in ('fp1080','fp4k','half'):
+            dst=self.out/(form+'.mkv')
+            ed=editions.pack(self.c,self.src,j,dst,form,'x265')
+            if form in editions.RASTERS:
+                w,h,gap=editions.RASTERS[form]
+                self.assertEqual((ed['width'],ed['height']),(w,h*2+gap))
+                raw=subprocess.check_output([self.ff,'-v','error','-i',str(dst),'-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','-'])
+                pixel=lambda y:raw[(y*w+w//2)*3:(y*w+w//2)*3+3]
+                self.assertGreater(pixel(h//2)[0],200)
+                self.assertLess(max(pixel(h+gap//2)),15)
+                self.assertGreater(pixel(h+gap+h//2)[2],200)
+        copy=self.out/'fixed.mkv'
+        editions.repair(self.c,self.src,dict(input=cm.file_descriptor(dst),form='titan'),copy)
+        self.assertTrue(dst.exists())

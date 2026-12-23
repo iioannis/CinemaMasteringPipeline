@@ -99,7 +99,7 @@
   $('test3d').onclick=()=>$('labDialog').showModal();
   $('makeTest').onclick=async()=>{
     $('makeTest').disabled=true;
-    $('labStatus').textContent='Generating a 4K clip with x265. Please wait…';
+    $('labStatus').textContent='Generating a stereo test with x265. Please wait…';
     try{const r=await api('/api/diagnostic',{form:$('labForm').value,swap:$('labSwap').checked});$('labStatus').textContent='Open '+r.path;}
     catch(e){$('labStatus').textContent=e.message;}
     finally{$('makeTest').disabled=false;}
@@ -110,6 +110,14 @@
     const seq=$('sbsForm').value.startsWith('seq');
     $('motionRow').hidden=!seq||sbsJob.staged;
     $('topazHelp').textContent=seq&&$('motion').value==='topaz'?'Export both eyes separately in Topaz at '+({seq47952:'23.976',seq48:'24',seq5994:'29.97',seq60:'30'})[$('sbsForm').value]+' fps. Preserve duration and size. Replace each eye filename ending .mkv with .'+$('sbsForm').value+'.topaz.mkv in the same folder.':'';
+    if(!seq)$('motion').value='repeat';
+    const form=$('sbsForm').value;
+    if(form.startsWith('fp')){
+      $('sbsSize').textContent=(form==='fp1080'?'1920 × 2205 · 45 blank rows · 4:4:4':'3840 × 4410 · 90 blank rows')+' · x265 · Raster only. Requires a matching display timing. No HDMI 3D signalling.';return;
+    }
+    if(['titan','plain_tb'].includes(form)){
+      $('sbsSize').textContent=w+' × '+h+' · square pixels · no stereo flag. Reset MPC aspect ratio to default and choose '+(tb?'Top and Bottom':'Side by Side')+' on the Titan.';return;
+    }
     if(seq){$('sbsSize').textContent='Experimental · '+w+' × '+h+' per eye. Use matching HDMI refresh. Try a sample first.';return;}
     $('sbsSize').textContent=`${full&&!tb?2*w:w} × ${full&&tb?2*h:h} combined · ${full||tb?w:w/2} × ${full||!tb?h:h/2} per eye · ${sbsJob.encoder.toUpperCase()}`;
   }
@@ -259,7 +267,7 @@
   function playButton(id,o){
     if((!o.sample&&!o.playback)||!o.verified)return '';
     const eye=o.name.includes('_left_eye_')?' L':o.name.includes('_right_eye_')?' R':'';
-    return `<button class="btn btn-outline preview" data-play="${esc(id)}" data-job="${esc(o.job_id)}" data-name="${esc(o.name)}">▶ ${o.playback?(o.stereo?'Play 3D ':'Play '):''}${o.is_hdr?'HDR':'SDR'}${eye}</button>`;
+    return `<button class="btn btn-outline preview" data-play="${esc(id)}" data-job="${esc(o.job_id)}" data-name="${esc(o.name)}">▶ ${o.playback?(o.stereo?'Play 3D ':'Play '):''}${o.is_hdr?'HDR':'SDR'}${eye}</button>${['Half SBS','Half TB'].includes(o.stereo)?`<button class="btn btn-outline" data-repair="${esc(id)}" data-job="${esc(o.job_id)}" data-name="${esc(o.name)}">16:9 copy</button>`:''}`;
   }
   function queueClips(t){
     if(t.action==='edition'&&t.status==='completed')return (lookup(t.source_id)?.outputs||[]).filter(o=>o.job_id==='edition-'+t.id).map(o=>playButton(t.source_id,o)).join('');
@@ -477,6 +485,13 @@
   document.addEventListener('click',async e=>{
     if(e.target.dataset.classify){try{await editMovie(e.target.dataset.classify)}catch(err){notice(err.message,'error')}return}
     const nav=e.target.closest('[data-page]');if(nav){pageTo(nav.dataset.page);return;}
+    const fix=e.target.closest('[data-repair]');
+    if(fix){
+      if(!confirm('Create a separate plain 16:9 MKV? This copies all streams and needs space for another file.'))return;
+      fix.disabled=true;
+      try{await api('/api/utility',{action:'repair',movie_ids:[fix.dataset.repair],job_id:fix.dataset.job,name:fix.dataset.name});await refresh();pageTo('queue')}
+      catch(err){notice(err.message,'error')}finally{fix.disabled=false}return;
+    }
     const play=e.target.closest('[data-play]');
     if(play){try{await api('/api/play-sample',{movie_id:play.dataset.play,job_id:play.dataset.job,name:play.dataset.name});}catch(err){notice(err.message,'error');}return;}
     const quick=e.target.closest('[data-quick]');
@@ -645,7 +660,7 @@
   const plans=(action,extra={})=>api('/api/editions',{action,movie_id:pm.id,...extra});
   const opts=(items,selected)=>items.map(([v,n])=>`<option value="${esc(v)}" ${v===selected?'selected':''}>${esc(n)}</option>`).join('');
   const sizes=[['native','Original · remux'],['1080p','1080p'],['4k','4K'],['8k','8K']];
-  const formats=[['half','Half SBS'],['full','Full SBS'],['half_tb','Half top/bottom'],['full_tb','Full top/bottom'],['seq47952','Sequential 47.952'],['seq48','Sequential 48'],['seq5994','Sequential 59.94'],['seq60','Sequential 60']].map(([k,n])=>[k,n+(k==='half'?'':' [Experimental]')]);
+  const formats=[['half','Half SBS'],['full','Full SBS'],['half_tb','Half top/bottom'],['full_tb','Full top/bottom'],['seq47952','Sequential 47.952'],['seq48','Sequential 48'],['seq5994','Sequential 59.94'],['seq60','Sequential 60'],['titan','Titan SBS'],['plain_tb','Plain TB'],['fp1080','Raster 1080p'],['fp4k','Raster 4K']].map(([k,n])=>[k,n+(['half','titan','plain_tb'].includes(k)?'':' [Experimental]')]);
 
   const versionChoice=new Map();
   function manageOutputs(m,selection){
@@ -1486,7 +1501,7 @@
 
   async function boot(){
     const build=$('build');
-    if(build.dataset.version!=='1.5.1'||!$('movieTree')||$('sbsForm').options.length!==8){
+    if(build.dataset.version!=='1.5.1'||!$('movieTree')||$('sbsForm').options.length!==12){
       alert('Mixed dashboard files. Extract v1.5.1 into a fresh folder.');return;
     }
     build.textContent='v1.5.1 · '+location.port;

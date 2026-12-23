@@ -24,13 +24,13 @@ class Library(unittest.TestCase):
     self.assertTrue(cat.granted(cat.login('987654')['token']))
     with self.assertRaises(ValueError):cat.viewer(self.app,dict(profile='Ioannis'),'')
  def test_selections(self):
-    self.assertEqual(len(editions.FORMATS),8)
+    self.assertEqual(len(editions.FORMATS),12)
     for k in editions.FORMATS:self.assertEqual(editions.settings({'stereo':{'form':k}})['form'],k)
     s=(cm.HERE/'ui'/'index.html').read_text()
     self.assertNotIn(' title="',s)
     for key in ['sbsForm','labForm','stereoForm']:
         opts=s.split('id="'+key+'"')[1].split('</select>')[0]
-        self.assertEqual(opts.count('[Experimental]'),7)
+        self.assertEqual(opts.count('[Experimental]'),9)
         self.assertNotIn('disabled',opts)
  def test_edition_gate(self):
     folder=cat.library(self.app)/'Film';folder.mkdir(parents=True)

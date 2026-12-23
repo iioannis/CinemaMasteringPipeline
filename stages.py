@@ -10,7 +10,7 @@ RATES=('source','24000/1001','24','25','30000/1001','30','48','50','60000/1001',
 def validate(raw,r):
     for k,options,default in [('start',ORDER,'restore'),('stop',ORDER,'encode'),
                               ('rate',RATES,'source'),('method',('repeat','interpolate'),'repeat'),
-                              ('layout',('half','full','half_tb','full_tb','seq47952','seq48','seq5994','seq60'),'half')]:
+                              ('layout',('half','full','half_tb','full_tb','seq47952','seq48','seq5994','seq60','titan','plain_tb','fp1080','fp4k'),'half')]:
         r[k]=raw.get(k,default)
         if r[k] not in options:raise ValueError('Invalid '+k)
     if ORDER.index(r['start'])>ORDER.index(r['stop']) or bool(r['reuse'])!=(r['start']!='restore'):

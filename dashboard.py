@@ -373,7 +373,7 @@ def stage_flow(movie:dict,job:dict|None=None)->list[dict]:
     status=job['status']
     if job.get('kind')=='edition':
         return [dict(id=k,label=l,tool=t,state='done',action='plan') for k,l,t in [('source','Source','Verified'),('render',job['mode'],job['encoder']),('tracks','Audio + subtitles','Track selection'),('mux','Assembly','Matroska'),('qc','Playback verified','FFprobe')]]
-    if job.get('kind') in ('sbs','audio'):
+    if job.get('kind') in ('sbs','audio','repair'):
         if job['kind']=='sbs' and not job.get('sample') and job.get('greek_status')=='skipped_by_user':
             return [dict(id='mux',label='Create 3D MKV',state='done',tool='FFmpeg'),dict(id='subs',label='Subtitles',tool='MKVToolNix',state='skipped',action='greek'),dict(id='qc',label='Validate',state='done',tool='FFprobe')]
         label='Create 3D MKV' if job['kind']=='sbs' else 'Add soundtrack'
@@ -722,7 +722,7 @@ class Dashboard:
     def utility(self,data):
         action=data.get('action')
         ids=data.get('movie_ids')
-        if action not in ('greek','join','sbs','audio') or not isinstance(ids,list) or len(ids)!=(2 if action in ('join','audio') else 1):
+        if action not in ('greek','join','sbs','audio','repair') or not isinstance(ids,list) or len(ids)!=(2 if action in ('join','audio') else 1):
             raise ValueError('Select the required movies.')
         with self.cv:
             movies=[self.movie(mid) for mid in ids]
@@ -741,6 +741,13 @@ class Dashboard:
                     start,length=editions.clip_range(data['clip'])
                     opts['clip']=[start,length]
                     title+=f' · SAMPLE {start}–{start+length}s'
+            elif action=='repair':
+                o=next((x for x in m['outputs'] if x['verified'] and x['name']==data.get('name') and x['job_id']==data.get('job_id')),None)
+                if not o or o.get('stereo') not in ('Half SBS','Half TB'):raise ValueError('Choose a verified half-layout output.')
+                j=next(x for x in m['jobs'] if x['id']==o['job_id'])
+                opts=dict(input=cinema.file_descriptor(Path(o['path'])),sample=o['sample'],sample_at=o['sample_at'],
+                          parent=j.get('parent') or j['id'],form='titan' if o['stereo']=='Half SBS' else 'plain_tb')
+                title=m['title']+' · 16:9 copy without re-encoding'
             elif action=='audio':
                 donor=movies[1];num=int(data['number']);offset=int(data.get('offset',0))
                 if ids[0]==ids[1] or not 0<=num<len(donor['meta'].get('audio',[])) or abs(offset)>2000:raise ValueError('Check donor track and delay.')
@@ -863,7 +870,7 @@ class Dashboard:
             return [sys.executable,'-u',str(HERE/'catalogue.py'),str(APP_DIR/'publications'/(task['id']+'.json'))]
         if task['action']=='edition':
             return [sys.executable,'-u',str(HERE/'studio.py'),str(studio.DATA/(task['id']+'.json'))]
-        if task['action'] in ('sbs','audio'):
+        if task['action'] in ('sbs','audio','repair'):
             return [sys.executable,'-u',str(HERE/'editions.py'),task['action'],task['source'],task['id'],json.dumps(task['options'])]
         if task['action'] in ('greek','join'):
             o=task['options']
@@ -952,7 +959,7 @@ class Dashboard:
                             task['status']='waiting';task['message']=latest['status'].replace('_',' ').title()
                         elif latest and latest.get('picture_only'):task.update(status='completed',message='Saved '+latest['recipe']['stop']+' checkpoint. Continue in Movie Inspector.')
                         else:task['status']='completed';task['message']='Subprocess finished. Inspect output and QC.'
-                    elif task['action'] in ('sbs','audio'):
+                    elif task['action'] in ('sbs','audio','repair'):
                         task['status']='completed';task['message']='Verified new MKV in _CinemaOutput'
                     elif task['action'] in ('greek','join'):
                         task['status']='completed'

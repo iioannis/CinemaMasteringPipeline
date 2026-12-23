@@ -19,6 +19,28 @@ def muxed_layout(pj):
 
 FORMATS={'half':'Half-SBS','full':'Full-SBS','half_tb':'Half-TB','full_tb':'Full-TB'}
 FORMATS.update(lab.NAMES)
+RASTERS={'fp1080':(1920,1080,45),'fp4k':(3840,2160,90)}
+FORMATS.update(titan='Titan-SBS',plain_tb='Plain-TB',fp1080='Raster-1080p',fp4k='Raster-4K')
+PLAIN={'titan','plain_tb',*RASTERS}
+def verify_plain(v,width,height):
+    require(v.get('tags',{}).get('stereo_mode','mono')=='mono','Unexpected stereo flag')
+    require(not any(x.get('side_data_type')=='Stereo 3D' and x.get('type')!='2D' for x in v.get('side_data_list',[])),'Residual stereo signalling')
+    require(v.get('sample_aspect_ratio','1:1')=='1:1','Expected square pixels')
+    require((v['width'],v['height'])==(width,height),'Raster dimensions changed')
+
+def repair(c,src,opt,tmp):
+    path=Path(opt['input']['path'])
+    require(path.resolve().parent==(src.parent/'_CinemaOutput').resolve() and path.suffix.lower()=='.mkv' and cm.file_descriptor(path)==opt['input'],'Output changed')
+    before=cm.probe(c,path);v=cm.video_track(before)
+    require(v['width']*9==v['height']*16 and len([s for s in before['streams'] if s['codec_type']=='video'])==1,'Select a 16:9 half-layout MKV')
+    require(v.get('tags',{}).get('stereo_mode') in ('left_right','top_bottom'),'Expected tagged Half SBS or Half TB')
+    cm.run_cmd([cm.tool(c,'ffmpeg'),'-nostdin','-v','warning','-progress','pipe:2','-i',path,'-map','0','-c','copy','-map_chapters','0','-metadata:s:v:0','stereo_mode=mono','-aspect:v:0','16:9',tmp])
+    after=cm.probe(c,tmp);verify_plain(cm.video_track(after),v['width'],v['height'])
+    require(layout(before)==layout(after) and len(before['streams'])==len(after['streams']) and len(before.get('chapters',[]))==len(after.get('chapters',[])),'Stream or chapter inventory changed')
+    require(packet_count(c,path)==packet_count(c,tmp),'Frame count changed')
+    result=cm.check_output(c,src,tmp,duration=duration(before))
+    result.update(playback=True,is_hdr=v.get('color_transfer')=='smpte2084',stereo=FORMATS[opt['form']].replace('-',' '))
+    return result
 DEFAULTS=dict(archive=False,auto=True,after_topaz=True,form='half',swap=False,keep_eyes=True,delete_after_topaz=False,
               clean_demux=True,replace=False)
 
@@ -29,6 +51,9 @@ def settings(c):
 
 def geometry(w,h,form):
     require(form in FORMATS,'Unknown packing format.')
+    if form in RASTERS:
+        x,y,gap=RASTERS[form]
+        return x,2*y+gap,''
     tb=form.endswith('_tb')
     full=form.startswith('full')
     require(w%4==0 and h%4==0,'Unsupported stereo dimensions.')
@@ -108,13 +133,21 @@ def pack(c,src,job,out,form,backend,swap=False,expand=False,lossless=None,motion
     if sample:args+=['-ss',str(audio_at),'-t',str(audio_len)]
     args+=['-i',src]
     ew,eh=(width,height//2) if tb else (width//2,height)
+    if form in RASTERS:
+        ew,eh,gap=RASTERS[form]
+        cm.tell(f'[LAB] {width}x{height} with {gap} blank rows. File only. No HDMI 3D signalling.')
+        backend='x265'
     filters=''
     for i in (0,1):
         chain='setpts=PTS-STARTPTS'
         if expand:
             chain+=','+cm.pq_filter(dict(kind='sdr_2d',colour={'matrix':'bt709','primaries':'bt709','transfer':'bt709'}),job.get('hdr_profile','conservative'))
-        filters+=f'[{i}:v:0]{chain},scale={ew}:{eh}:flags=lanczos,setsar=1[e{i}];'
-    filters+='[e0][e1]'+('vstack' if tb else 'hstack')+'=inputs=2:shortest=1'
+        chain+=f',scale={ew}:{eh}:flags=lanczos,setsar=1'
+        if form in RASTERS:
+            chain+=',format=yuv444p10le' if gap%2 else ',format=yuv420p10le'
+            if i==0:chain+=f',pad=iw:ih+{gap}:0:0:black'
+        filters+=f'[{i}:v:0]{chain}[e{i}];'
+    filters+='[e0][e1]'+('vstack' if tb or form in RASTERS else 'hstack')+'=inputs=2:shortest=1'
     rate=cm.fps_fraction(v)
     sequential=form in lab.RATES
     if sequential:
@@ -168,8 +201,13 @@ def pack(c,src,job,out,form,backend,swap=False,expand=False,lossless=None,motion
             tags={k.lower():v for k,v in stream.get('tags',{}).items()}
             for field in ('language','title'):
                 if tags.get(field):args.extend([f'-metadata:s:a:{i}',f'{field}={tags[field]}'])
-    args+=cm.hevc_encode_args(c,backend,hdr=hdr or expand)
-    if sequential:args+=['-r',str(rate),'-fps_mode','cfr','-metadata:s:v:0','title='+FORMATS[form]]
+    codec=cm.hevc_encode_args(c,backend,hdr=hdr or expand)
+    if form=='fp1080':codec[codec.index('yuv420p10le')]='yuv444p10le'
+    args+=codec
+    if form in RASTERS:args+=['-aspect:v:0',f'{width}:{height}','-metadata:s:v:0','stereo_mode=mono']
+    args+=['-r',str(rate),'-fps_mode','cfr']
+    if sequential or form in RASTERS:args+=['-metadata:s:v:0','title='+FORMATS[form]]
+    elif form in PLAIN:args+=['-metadata:s:v:0','stereo_mode=mono','-aspect:v:0',f'{width}:{height}']
     else:args+=['-metadata:s:v:0','stereo_mode='+mode]
     if clip is not None:args+=['-ss','0']
     args.append(out)
@@ -179,7 +217,8 @@ def pack(c,src,job,out,form,backend,swap=False,expand=False,lossless=None,motion
     pj=cm.probe(c,out)
     result=cm.check_output(c,src,out,width=width,height=height,fps=rate,duration=audio_len if clip is not None else None)
     require(packet_count(c,out)==count,'3D frame count changed.')
-    if not sequential:require(cm.video_track(pj).get('tags',{}).get('stereo_mode')==mode,'Missing 3D layout flag.')
+    if form in PLAIN:verify_plain(cm.video_track(pj),width,height)
+    elif not sequential:require(cm.video_track(pj).get('tags',{}).get('stereo_mode')==mode,'Missing 3D layout flag.')
     if hdr or expand:cm.verify_hdr_eyes(c,[out])
     aud=lambda data:[item for item in layout(data) if item[0][0]=='audio']
     expected=aud(source)+([aud(extra_probe)[-1]] if extra else [])
@@ -343,6 +382,10 @@ def run(c,action,src,token,opt):
                 start,length=opt['clip']
                 job.update(sample=length,sample_at=start,greek={})
                 label+=f'-SAMPLE-{start}-{start+length}s'
+        elif action=='repair':
+            result=repair(c,src,opt,tmp)
+            job.update(sample=opt['sample'],sample_at=opt['sample_at'],parent_job=opt['parent'])
+            label='3D-'+FORMATS[opt['form']]+'-Copy'
         elif action=='audio':
             label='AddedAudio'
             result=add_audio(c,src,Path(opt['donor']),opt['number'],opt['offset'],tmp)
