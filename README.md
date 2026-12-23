@@ -1,5 +1,7 @@
 # Cinema Mastering Studio v1.6.0
 
+See [Playback profiles](PLAYBACK-PROFILES.md) to select a local MPC player for Titan SDR, native HDR or external Envy processing without rendering again.
+
 For Git-based installation, automatic deployment and releases see [DEVELOPMENT.md](DEVELOPMENT.md). The extraction instructions below apply to older archive installations.
 
 ## Titan playback and experimental HDMI tests
