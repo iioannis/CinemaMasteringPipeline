@@ -137,7 +137,13 @@ def main():
     os.chdir(ROOT)
     cmd=sys.argv[1] if len(sys.argv)>1 else 'sync'
     if cmd=='release':return release(sys.argv[2])
-    if cmd not in ('sync','check','package','deploy','stop'):raise ValueError('Use check, package, sync, deploy, stop or release X.Y.Z')
+    if cmd=='restart':
+        import webbrowser
+        port,_=stop(TARGET)
+        start(TARGET,port)
+        webbrowser.open(f'http://127.0.0.1:{port}')
+        return
+    if cmd not in ('sync','check','package','deploy','stop'):raise ValueError('Use check, package, sync, deploy, stop, restart or release X.Y.Z')
     if cmd=='stop':return stop(TARGET)
     if cmd=='sync' and git('branch','--show-current')!='main':
         print('Automatic publication is limited to main.');return

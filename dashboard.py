@@ -1120,6 +1120,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.reject_request():return
         url=urlparse(self.path);q=parse_qs(url.query)
         try:
+            if url.path=='/api/instance':
+                import hashlib
+                return self.respond(dict(identity=hashlib.sha256(self.server.ticket.encode()).hexdigest()))
             if url.path.startswith('/family/'):return catalogue.kiosk(self,url.path)
             if url.path=='/api/child-feed':return self.respond(catalogue.childfeed(self.app))
             if url.path=='/children.m3u':
@@ -1247,14 +1250,14 @@ def exclusive_gui_lock():
         if os.name=='nt':
             import msvcrt
             try:msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
-            except OSError as e:raise RuntimeError('Another Cinema Dashboard instance appears to be running.') from e
+            except OSError as e:raise SystemExit('Dashboard is starting or busy. Try opening it again shortly.') from e
             try:yield
             finally:
                 handle.seek(0);msvcrt.locking(handle.fileno(),msvcrt.LK_UNLCK,1)
         else:
             import fcntl
             try:fcntl.flock(handle.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
-            except OSError as e:raise RuntimeError('Another Cinema Dashboard instance appears to be running.') from e
+            except OSError as e:raise SystemExit('Dashboard is starting or busy. Try opening it again shortly.') from e
             try:yield
             finally:fcntl.flock(handle.fileno(),fcntl.LOCK_UN)
 
@@ -1264,6 +1267,23 @@ def main():
     ap.add_argument('--port',type=int,default=8766)
     ap.add_argument('--no-browser',action='store_true')
     a=ap.parse_args()
+    import manage, hashlib, http.client
+    existing=manage.instance(HERE)
+    if existing and manage.listening(existing['port']):
+        port=existing['port']
+        conn=http.client.HTTPConnection('127.0.0.1',port,timeout=2)
+        try:
+            conn.request('GET','/api/instance')
+            identity=json.loads(conn.getresponse().read(512))['identity']
+            if identity!=hashlib.sha256(existing['ticket'].encode()).hexdigest():
+                raise ValueError('Identity mismatch')
+        except (OSError,http.client.HTTPException,KeyError,ValueError,TypeError):
+            raise SystemExit('Cannot verify the running dashboard. Check the server log.')
+        finally:conn.close()
+        link=f'http://127.0.0.1:{port}'
+        print('Reusing dashboard at '+link)
+        if not a.no_browser:webbrowser.open(link)
+        return
     with exclusive_gui_lock():
         html=(ASSET_DIR/'index.html').read_text(encoding='utf8')
         js=(ASSET_DIR/'app.js').read_text(encoding='utf8')

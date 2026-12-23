@@ -8,7 +8,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo Starting Cinema Mastering Studio on http://127.0.0.1:8766
+echo Opening Cinema Mastering Studio
 echo Keep this console open while queued jobs execute.
 python -u dashboard.py
 if errorlevel 1 (
