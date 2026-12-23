@@ -2,6 +2,16 @@
 
 For Git-based installation, automatic deployment and releases see [DEVELOPMENT.md](DEVELOPMENT.md). The extraction instructions below apply to older archive installations.
 
+## Titan playback and experimental HDMI tests
+
+1. Begin with **Create 3D MKV → Titan SBS** on a short SDR clip. Use 3840 × 2160 with 23.976 fps source material and choose 23.98 Hz in Windows if available. Use 24 Hz for exact 24 fps. Unflagged Half SBS leaves two squeezed images across a single 16:9 frame. In MPC-BE use fullscreen and override the aspect ratio to 16:9 if needed. On the Titan choose Side by Side and leave Anti-RBE off if it causes the green flash. The plain layout preserves source colour, so choose SDR eyes for SDR output.
+2. A verified tagged Half SBS or Half TB edition can produce a new plain 16:9 copy by remuxing. Keep the original until you have checked the copy. Standard tagged layouts remain available.
+3. Open **3D tests → Windows display lab** on the dashboard PC. Choose the extended Altitude display. Select a driver mode, test it and confirm within 15 seconds. A timeout or dismissal restores the previous mode. For playback place MPC-BE on that display first, then select its executable and the MKV. Close that player instance to restore. Keep the lab running until restoration completes. A forced shutdown can prevent cleanup.
+4. For experimental stacked tests start with 1920 × 2205 (two 1080 views and 45 black rows). Only try 3840 × 4410 (two 2160 views and 90 rows) if supported. Use matching custom active dimensions in NVIDIA Control Panel if available, progressive scanning and no scaling or cropping. Select Frame Packing on the projector. The odd-height test uses HEVC 4:4:4 and may require software decoding. The lab checks the Windows signal. It cannot inject HDMI 3D infoframes or guarantee passage through the processor or recognition by the projector. Sequential clips use a different format.
+5. Use the lowest known link rating along the entire path. The RGB estimate counts active pixels at the nominal Windows rate. Blanking, transport overhead, bit depth and chroma affect the actual link. Record the outcome and notes for each trial. The last passing settings are preselected without switching automatically.
+
+Launching again reopens the current dashboard. Run Stop-Dashboard.cmd or Restart-Dashboard.cmd to manage the installed server. Close the display lab first. Managed shutdown waits for active work.
+
 ## Upgrading and retrying an audio QC failure
 
 Let active jobs finish and close the previous dashboard. Extract this release into a new folder. Check config.json for local tool paths, run Start-Dashboard.cmd and scan the same movie library. Leave _CinemaOutput, manifests and eye files in place. Keep your previous installation and its dashboard data as a backup.
@@ -137,7 +147,7 @@ For English Blu-ray PGS select a full English track, convert, download, check OC
 
 Two ready-made four-second SDR files are in Examples. Loop Half SBS with side-by-side enabled. Check one lens at a time for LEFT or RIGHT and clean text. The Greek sentence is drawn into each view. It tests geometry and does not test the player's SRT renderer. The sequential clip alternates whole 3840 × 2160 frames at 60 fps. It requires compatible display timing and glasses sync. Stop if flicker is uncomfortable. Fine lines can reveal scaling artifacts but cannot establish panel resolution. The clips have no audio.
 
-Use **3D tests** for other layouts or reversed eye order. The generator needs FFmpeg with drawtext, libx264 and libx265 plus Windows Arial. Outputs go to 3D-Tests. Move a prior generated test before repeating.
+Use **3D tests** for other layouts or reversed eye order. The generator needs FFmpeg with drawtext, libx264 and libx265 plus Windows Arial. Generated tests stay in dashboard-data/3D-Tests across managed updates.
 
 For real movies, open a completed SDR pair and choose **Create 3D MKV**. Sequential 47.952/48/59.94/60 uses 23.976/24/29.97/30 fps per eye. Match the refresh rate exactly. Try samples first. Repetition preserves original pictures at matching rates. Motion interpolation uses FFmpeg independently on each view. Manual Topaz exports must use the names shown in the dialog and preserve duration. Check depth and motion for mismatches. Sequential MKVs carry alternating frames without HDMI frame-packing signalling. The projector may display them as 2D. Full SBS archiving in Configuration is optional and creates another file from 4K eyes.
 
