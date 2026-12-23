@@ -97,10 +97,14 @@
     return labels.join('')||(tracks?'None':'—');
   }
   $('test3d').onclick=()=>$('labDialog').showModal();
+  $('displayLab').onclick=async()=>{
+    try{await api('/api/display-lab',{});$('labStatus').textContent='Display lab opened on the Windows PC.';}
+    catch(e){$('labStatus').textContent=e.message;}
+  };
   $('makeTest').onclick=async()=>{
     $('makeTest').disabled=true;
     $('labStatus').textContent='Generating a stereo test with x265. Please wait…';
-    try{const r=await api('/api/diagnostic',{form:$('labForm').value,swap:$('labSwap').checked});$('labStatus').textContent='Open '+r.path;}
+    try{const r=await api('/api/diagnostic',{rate:$('labRate').value,form:$('labForm').value,swap:$('labSwap').checked});$('labStatus').textContent='Open '+r.path;}
     catch(e){$('labStatus').textContent=e.message;}
     finally{$('makeTest').disabled=false;}
   };

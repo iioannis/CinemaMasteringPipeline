@@ -1199,11 +1199,19 @@ class Handler(BaseHTTPRequestHandler):
             if url=='/api/output-history':return self.respond(output_history.change(self.app,data))
             if url=='/api/catalogue':return self.respond(catalogue.admin(self.app,data))
             if url=='/api/projects':self.respond(projects.save(self.app,data));return
+            if url=='/api/display-lab':
+                if os.name!='nt':raise ValueError('The display lab requires Windows.')
+                with self.app.cv:
+                    proc=getattr(self.app,'display_proc',None)
+                    if proc and proc.poll() is None:raise ValueError('Display lab is already open.')
+                    if self.server.draining:raise ValueError('Dashboard closing.')
+                    self.app.display_proc=subprocess.Popen([sys.executable,str(HERE/'display_lab.py')],cwd=HERE,creationflags=subprocess.CREATE_NO_WINDOW)
+                return self.respond({'ok':True})
             if url=='/api/diagnostic':
                 import stereo_lab
                 if not self.app.lab_lock.acquire(False):raise ValueError('A test is already running.')
                 try:
-                    self.respond(projects.auxiliary(self.app,'test',None,form=data['form'],swap=data.get('swap') is True))
+                    self.respond(projects.auxiliary(self.app,'test',None,rate=data.get('rate','24'),form=data['form'],swap=data.get('swap') is True))
                 except subprocess.CalledProcessError as e:raise ValueError('Pattern generation failed. Check FFmpeg drawtext, fonts and libx264.')
                 finally:self.app.lab_lock.release()
                 return

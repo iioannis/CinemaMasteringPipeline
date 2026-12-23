@@ -19,17 +19,18 @@ def interleave(form,fps,count,motion=False):
         graph+=f'[{i}:v:0]{f},trim=end_frame={frames},settb=1/{rate.numerator},setpts=(2*N+{i})*{rate.denominator}[e{i}];'
     return graph+f'[e0][e1]interleave=nb_inputs=2:duration=longest,settb=1/{rate.numerator},setpts=N*{rate.denominator}',frames*2
 
-def make(c,form,seconds=4,swap=False,folder=None):
+def make(c,form,seconds=4,swap=False,folder=None,rate="24"):
     import editions as ed
     if form not in ed.FORMATS:raise ValueError('Unknown profile')
-    root=folder or cm.HERE/'3D-Tests'
-    root.mkdir(exist_ok=True)
+    if rate not in ('24000/1001','24','30','60'):raise ValueError('Invalid clip rate')
+    root=folder or cm.HERE/'dashboard-data'/'3D-Tests'
+    root.mkdir(parents=True,exist_ok=True)
     name=ed.FORMATS[form]+('-RL' if swap else '-LR')
     dest=root/(name+'.mkv')
     if dest.exists():
         import uuid
         dest=root/(name+'-'+uuid.uuid4().hex[:6]+'.mkv')
-    fps=RATES.get(form,Fraction(48))/2
+    fps=RATES[form]/2 if form in RATES else Fraction(rate)
     with tempfile.TemporaryDirectory(dir=root) as td:
         tmp=Path(td)
         output=tmp/'_CinemaOutput'

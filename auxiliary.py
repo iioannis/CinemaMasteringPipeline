@@ -12,7 +12,7 @@ def main():
     elif kind=='ocr':result=sm.extract(c,Path(opts['path']),opts['index'],progress,opts['lang'])
     elif kind=='test':
         import stereo_lab
-        result=dict(path=str(stereo_lab.make(c,opts['form'],swap=opts['swap'])))
+        result=dict(path=str(stereo_lab.make(c,opts['form'],rate=opts.get('rate','24'),swap=opts['swap'])))
     else:raise ValueError('Unknown operation')
     cm.write_json(folder/'result.json',result)
 if __name__=='__main__':main()
