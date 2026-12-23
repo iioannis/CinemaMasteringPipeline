@@ -137,7 +137,7 @@ def classify_output(p:Path,j:dict)->dict:
     topaz=(j.get('topaz_completed') or generated_post or j.get('mode')=='topaz') and j.get('status')=='completed'
     dv=bool(matching.get('is_dv') or (passthrough and source_info.get('dolby_vision_detected')))
     return {'subtitle_count':matching.get('subtitle_tracks'),'languages':matching.get('languages',[]),'embedded_greek':bool(any(code in cinema.GREEK for code in matching.get('languages',[])) or j.get('kind')=='subtitle_remux' or (j.get('greek_status')=='external' and matching.get('subtitle_tracks') and not j.get('sample'))),'playback':post2d or matching.get('playback',False),'audio_count':matching.get('audio_tracks'),'revision':j.get('revision',''),'sample':j.get('sample',0),'sample_at':j.get('sample_at',0),'name':p.name,'path':str(p),'bytes':p.stat().st_size,'size_gb':round(p.stat().st_size/1024**3,2),
-            'is_8k':has_8k,'stereo':matching.get('stereo'),'added_audio':matching.get('added_audio'),'is_4k':has_4k,'is_hdr':hdr,'hdr_kind':('SDR→HDR experiment' if hdr and j.get('hdr_experiment') else
+            'is_8k':has_8k,'stereo':matching.get('stereo'),'swap':matching.get('swap',j.get('options',{}).get('swap')),'hdrOrigin':matching.get('hdrOrigin'),'added_audio':matching.get('added_audio'),'is_4k':has_4k,'is_hdr':hdr,'hdr_kind':('SDR→HDR experiment' if hdr and j.get('hdr_experiment') else
                                                 'Original HDR preserved' if passthrough and hdr else
                                                 'Topaz HDR experiment' if generated_post and hdr else None),
             'is_dv':dv,'is_topaz':topaz,'is_stereo_eye':'_eye_' in nm,
@@ -750,7 +750,7 @@ class Dashboard:
                 o=next((x for x in m['outputs'] if x['verified'] and x['name']==data.get('name') and x['job_id']==data.get('job_id')),None)
                 if not o or o.get('stereo') not in ('Half SBS','Half TB'):raise ValueError('Choose a verified half-layout output.')
                 j=next(x for x in m['jobs'] if x['id']==o['job_id'])
-                opts=dict(input=cinema.file_descriptor(Path(o['path'])),sample=o['sample'],sample_at=o['sample_at'],
+                opts=dict(input=cinema.file_descriptor(Path(o['path'])),swap=o.get('swap'),hdrOrigin=o.get('hdrOrigin'),sample=o['sample'],sample_at=o['sample_at'],
                           parent=j.get('parent') or j['id'],form='titan' if o['stereo']=='Half SBS' else 'plain_tb')
                 title=m['title']+' · 16:9 copy without re-encoding'
             elif action=='audio':

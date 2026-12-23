@@ -143,7 +143,7 @@ def add_subs(c,src,manifest,srt,token,ticket=None):
             require(len(new.get('chapters',[]))>=len(old.get('chapters',[])),'Chapter count decreased.')
             if item.get('playback'):
                 require(cm.video_track(new).get('tags',{}).get('stereo_mode')==cm.video_track(old).get('tags',{}).get('stereo_mode'),'Stereo layout changed.')
-                result.update(playback=True,stereo=item.get('stereo'))
+                result.update(playback=True,stereo=item.get('stereo'),swap=item.get('swap'),hdrOrigin=item.get('hdrOrigin'))
             elif info['mvc_detected']:require(cm.inspect(c,tmp)['mvc_detected'],'MVC verification failed.')
             result.update(path=str(out),is_hdr=item.get('is_hdr',info['hdr_detected'] or job.get('hdr_experiment',False)))
             outputs.append(result);pending.append((tmp,out))

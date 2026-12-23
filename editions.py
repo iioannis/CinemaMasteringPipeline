@@ -39,7 +39,7 @@ def repair(c,src,opt,tmp):
     require(layout(before)==layout(after) and len(before['streams'])==len(after['streams']) and len(before.get('chapters',[]))==len(after.get('chapters',[])),'Stream or chapter inventory changed')
     require(packet_count(c,path)==packet_count(c,tmp),'Frame count changed')
     result=cm.check_output(c,src,tmp,duration=duration(before))
-    result.update(playback=True,is_hdr=v.get('color_transfer')=='smpte2084',stereo=FORMATS[opt['form']].replace('-',' '))
+    result.update(playback=True,swap=opt.get('swap'),hdrOrigin=opt.get('hdrOrigin'),is_hdr=v.get('color_transfer')=='smpte2084',stereo=FORMATS[opt['form']].replace('-',' '))
     return result
 DEFAULTS=dict(archive=False,auto=True,after_topaz=True,form='half',swap=False,keep_eyes=True,delete_after_topaz=False,
               clean_demux=True,replace=False)
@@ -240,7 +240,7 @@ def pack(c,src,job,out,form,backend,swap=False,expand=False,lossless=None,motion
         if studio_rows is None:require(subs(pj)==subs(source),'Subtitle inventory changed.')
         require(len(pj.get('chapters',[]))==len(source.get('chapters',[])),'Chapter count changed.')
         require(abs(duration(pj)-duration(source))<5,'Combined duration changed.')
-    result.update(is_hdr=hdr or expand,stereo=FORMATS[form].replace('-',' '),playback=True)
+    result.update(swap=bool(swap),hdrOrigin='artificial' if expand or (hdr and info.get('hdr_detected') is False) else 'unknown',is_hdr=hdr or expand,stereo=FORMATS[form].replace('-',' '),playback=True)
     if added:result['added_audio']=added['label']
     return result
 

@@ -142,6 +142,8 @@ def plan(app,data):
         original_output=next((x for x in movie.get('outputs',[]) if x.get('name')==data.get('base')),None) if data.get('base') else None
         if original_output and original_output.get('stereo'):
             o['preserve_layout']=original_output['stereo']
+            o['preserve_swap']=original_output.get('swap')
+            o['preserve_origin']=original_output.get('hdrOrigin')
             label+=' 3D '+str(o['preserve_layout'])
         elif o['view']=='stereo':
             label+=' 3D'
@@ -369,7 +371,7 @@ def run(c,o):
                     cmd+=['-vf',vf]+cm.hevc_encode_args(c,o['encoder'],hdr=o['hdr'])
                 cm.run_cmd(cmd+[out])
             result=cm.check_output(c,base,out,width=w,height=h,fps=cm.Fraction(info['fps']),duration=info['duration'])
-            result.update(playback=True,is_hdr=bool(o['hdr'] or o.get('pq') or info['hdr_detected']),stereo=o.get('preserve_layout') or mode)
+            result.update(playback=True,swap=o.get('preserve_swap'),hdrOrigin=o.get('preserve_origin'),is_hdr=bool(o['hdr'] or o.get('pq') or info['hdr_detected']),stereo=o.get('preserve_layout') or mode)
         stage(o,'Verify playback MKV')
         final=cm.probe(c,out)
         if not o.get('preview'):verify(rows,final)
