@@ -158,3 +158,6 @@ button.step122{cursor:pointer}button.step122:hover,button.step122:focus-visible{
 #rerunDialog .bulk-actions{position:sticky;bottom:-22px;padding:12px 0;background:#192433}
 #rerunDialog fieldset:disabled{opacity:.68}
 #rerunDialog p{overflow-wrap:anywhere}
+#catalog [hidden]{display:none!important}
+#routePlayers .field{display:block;width:100%;margin-top:6px}
+#routePreview .flowline{padding:7px 0;border-bottom:1px solid #354559}

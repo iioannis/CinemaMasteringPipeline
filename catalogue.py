@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import urllib.request,urllib.parse
+import playback
 import cinema as cm, media_labels as ml,job_control
 from film_tools import require,publish
 DATA=cm.HERE/'dashboard-data'
@@ -250,6 +251,12 @@ def admin(app,d):
     a=d['action']
     if a=='lookup':return tmdb(d)
     if a=='restore':return restore(app)
+    if a=='playback':
+        with db(True) as c:
+            if 'routing' in d:
+                put(c,'routing',playback.validate(d['routing']))
+            return dict(routing=read(c,'routing',{'profile':'legacy'}),profiles=playback.PROFILES,
+                        webhook=playback.HOOK.is_file(),player=read(c,'settings',{}).get('player',''))
     if a=='settings':
         with db(True) as c:
             settings=read(c,'settings',{})
@@ -333,20 +340,24 @@ def viewer(app,d,token):
             elif action=='bookmark':s['seconds']=max(0,min(int(d['seconds']),int(e['technical']['duration'])))
             elif action in ('play','trailer'):
                 clip=action=='trailer';require(not clip or cantrail,'Trailer restricted.')
-                player=Path(settings.get('player',''))
-                require(player.is_file() and player.name.lower() in ('mpc-be64.exe','mpc-be.exe','mpc-hc64.exe','mpc-hc.exe'),'Set the MPC executable under Family settings.')
+                routing=read(c,'routing',{'profile':'legacy'})
                 path=Path(e['path'])
                 if clip:path=path.with_name(e['trailer'])
-                args=[str(player),str(path),'/play','/fullscreen']
+                args=[]
                 if not clip:
                     if s.get('seconds') and d.get('resume'):args+=['/start',str(int(s['seconds'])*1000)]
                     s['played']=cm.now()
                     if not d.get('resume'):s['seconds']=0
                 if profile!='Ioannis':args+=['/volume',str(min(100,max(0,int(settings.get('volume',20)))))]
-                subprocess.Popen(args)
+                if routing['profile']=='legacy':
+                    player=playback.executable(settings.get('player',''))
+                    subprocess.Popen([str(player),str(path),'/play','/fullscreen',*args])
+                    message='Sent to the cinema PC.'
+                else:
+                    message=playback.launch(routing,path,None if clip else e['technical'].get('layout'),args)
             else:raise ValueError('Unknown viewer command.')
             put(c,'viewer:'+profile,state)
-            return {}
+            return {'message':message} if action in ('play','trailer') else {}
         require(action=='list','Unavailable in this profile.')
         return dict(editions=rows)
 def auto_start(app,task):

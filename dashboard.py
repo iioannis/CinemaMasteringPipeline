@@ -547,7 +547,12 @@ def play_sample(movie,job_id,name):
     if file.parent!=root or file.suffix.lower()!='.mkv' or not file.is_file():
         raise ValueError('Sample is unavailable in the movie output folder.')
     if os.name!='nt':raise ValueError('Open this sample with your Windows dashboard.')
-    os.startfile(str(file))
+    with catalogue.db() as c:
+        routing=catalogue.read(c,'routing',{'profile':'legacy'})
+    if routing['profile']=='legacy':
+        os.startfile(str(file))
+        return 'Opened in Windows.'
+    return catalogue.playback.launch(routing,file,item.get('stereo'),[])
 
 class Dashboard:
     def __init__(self):
@@ -1227,8 +1232,8 @@ class Handler(BaseHTTPRequestHandler):
             if url=='/api/utility':
                 self.respond({'ok':True,'task':self.app.utility(data)});return
             if url=='/api/play-sample':
-                play_sample(self.app.movie(data['movie_id']),data['job_id'],data['name'])
-                self.respond({'ok':True});return
+                message=play_sample(self.app.movie(data['movie_id']),data['job_id'],data['name'])
+                self.respond({'ok':True,'message':message});return
             if url=='/api/enqueue':
                 jobs=self.app.enqueue(data.get('movie_ids',[]),data.get('action','run'),data.get('options',{}),
                                      bool(data.get('confirm',False)),bool(data.get('allow_hdr',False)))

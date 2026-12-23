@@ -497,7 +497,7 @@
       catch(err){notice(err.message,'error')}finally{fix.disabled=false}return;
     }
     const play=e.target.closest('[data-play]');
-    if(play){try{await api('/api/play-sample',{movie_id:play.dataset.play,job_id:play.dataset.job,name:play.dataset.name});}catch(err){notice(err.message,'error');}return;}
+    if(play){try{await launchOutput(play.dataset.play,play.dataset.job,play.dataset.name);}catch(err){notice(err.message,'error');}return;}
     const quick=e.target.closest('[data-quick]');
     if(quick){try{await enqueue('run',[quick.dataset.quick],runOptions('quick'));}catch(err){notice(err.message,'error');}return;}
     const mon=e.target.closest('[data-monitor]');if(mon){chosenId=mon.dataset.monitor;chosenJob=null;lastConsole='';pageTo('library');await loadDetail();return;}
@@ -585,7 +585,7 @@
     scope:'Full movie starts at zero. Sample renders one clip. Multiple samples picks three positions per movie.',
     sample:'Length of each preview in seconds, from 1 to 3600.',
     sampleAt:'Start position from the beginning in HH:MM:SS. For example, 00:10:30 starts at ten minutes and thirty seconds.',
-    hdrProfile:'2D only. Higher nominal peaks lift highlights more strongly. Start with Conservative.',
+    hdrProfile:'Optional SDR expansion. For native SDR, leave the experiment off.',
     hdrExperiment:'Experimental inverse tone mapping. 2D creates SDR and HDR files. MVC retains SDR eyes and applies optional HDR during final packaging.',
     skipGreek:'Continue without pausing for a translation. Existing embedded or external Greek subtitles are still detected.',
     jobPicker:'Select the exact run to inspect or update. A Greek remux is listed as a separate job.',
@@ -1139,7 +1139,7 @@
       if(a==='legacy'){return stageAction(m.id,chosenJob,x==='subs'?'greek':x)}
       if(a==='captions'||a==='playback'){
         const o=m.outputs.find(o=>o.name===p);
-        try{if(a==='captions')await captions(m,o);else await api('/api/play-sample',{movie_id:m.id,job_id:o.job_id,name:o.name})}catch(err){notice(err.message,'error')}return
+        try{if(a==='captions')await captions(m,o);else await launchOutput(m.id,o.job_id,o.name)}catch(err){notice(err.message,'error')}return
       }
       if(a==='pack'){showSbs(m,selectedPair);return}
       if(a==='source'){chosenId=p;chosenJob=null;detail=null;renderDetail();await loadDetail();return}
@@ -1486,6 +1486,50 @@
       if(a==='publish'&&!confirm('Publish this exact edition with the displayed classification and permissions?'))return catMsg('Cancelled.');
       await cat(a,{mid,fields:fields(),...catalogArt,target:$('catTarget').value});$('catalog').close();await refresh();if(a==='publish')pageTo('queue');
     });
+  }
+  async function playbackSettings(){
+    const result=await cat('playback'), d=result.routing;
+    showCat('Playback profiles',`
+      <p>Applies to Studio samples and Watch on this PC. Changing this setting leaves your masters and queue untouched.</p>
+      <div class="catgrid">
+      <label>Playback system<select class="field" id="routeProfile">${opts(Object.entries(result.profiles).map(([k,v])=>[k,v[0]]),d.profile)}</select></label>
+      <label id="customPolicy">Custom HDR handling<select class="field" id="routeCustom">${opts([['tone','PC tone mapping'],['pass','HDR passthrough']],d.custom||'pass')}</select></label>
+      </div>
+      <div id="routePreview" aria-live="polite"></div>
+      <div id="routePlayers">
+      <p>Choose independently configured MPC players. The launcher selects an executable. It cannot change or verify madVR settings. Two copies sharing the same madVR configuration will share its HDR policy.</p>
+      <div id="tonePath">${item('tone','PC tone mapping · MPC executable',d.tone)}<p>madVR → HDR → tone map HDR using pixel shaders. Leave HDR output unchecked and Windows HDR off. Use Side by Side on the Titan for SBS.</p></div>
+      <div id="passPath">${item('pass','HDR passthrough · MPC executable',d.pass)}<p>Use an independent renderer configured for HDR passthrough. With Envy, verify PQ input and calibrated SDR output before enabling Titan 3D.</p></div>
+      <p>Family player · ${esc(result.player||'Not configured')}</p>
+      ${flag('automation','Send Home Assistant start and stop events',d.automation)}
+      <p>${result.webhook?'Webhook file present.':'Optional setup · see PLAYBACK-PROFILES.md for the local webhook file.'}</p>
+      </div>${button('saveRouting','Save playback profile')}`);
+    const refreshRoute=()=>{
+      const p=$('routeProfile').value;
+      const route=p==='future'?$('routeCustom').value:result.profiles[p][1];
+      $('customPolicy').hidden=p!=='future';
+      $('routePlayers').hidden=p==='legacy';
+      $('tonePath').hidden=route!=='tone'&&p!=='native';
+      $('passPath').hidden=route!=='pass';
+      const target=p==='envy'?'Envy tone mapping':route==='tone'?'PC tone mapping → SDR':'HDR passthrough';
+      $('routePreview').innerHTML=p==='legacy'?'<p>Studio uses Windows file associations. Watch uses the Family player.</p>':
+        '<h3>Expected output</h3>'+[['SDR','Keep SDR'],['HDR10',target],['HDR10 in 3D',p==='native'?'PC tone mapping → SDR':target]].map(([name,value])=>'<div class="flowline"><b>'+name+'</b> → '+value+'</div>').join('');
+    };
+    $('routeProfile').onchange=$('routeCustom').onchange=refreshRoute;
+    refreshRoute();
+    $('saveRouting').onclick=go(async()=>{
+      const p=$('routeProfile').value;
+      const routing={...fields(),profile:p,custom:$('routeCustom').value};
+      if(p==='legacy')routing.automation=false;
+      await cat('playback',{routing});
+      $('catalog').close();
+      notice('Playback saved · '+result.profiles[p][0]);
+    });
+  }
+  $('playbackSettings').onclick=()=>playbackSettings().catch(e=>notice(e.message,'error'));
+  async function launchOutput(movie_id,job_id,name){
+    const result=await api('/api/play-sample',{movie_id,job_id,name});
+    notice(result.message||'Playback requested');
   }
   async function family(){
     const r=await cat('settings'),d=r.settings;

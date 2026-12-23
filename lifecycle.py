@@ -24,6 +24,8 @@ class ManagedServer:
         if self.draining or not self.request_file.is_file(): return
         app=self.app
         with app.cv:
+            import playback
+            if playback.LOCK.locked():return
             proc=getattr(app,"display_proc",None)
             if proc and proc.poll() is None:return
             if app.worker_current or app.lab_lock.locked() or app.subtitle_lock.locked():

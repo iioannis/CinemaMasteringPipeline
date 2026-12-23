@@ -50,7 +50,7 @@ function detail(editions){
  const line=document.createElement('div');line.className='line';box.append(line);$('body').append(box);
  const add=(text,action,more={},style='')=>{const b=document.createElement('button');b.className=style;b.textContent=text;line.append(b);b.onclick=attempt(async()=>{
  if(action==='bookmark'){let n=prompt('Playback position in seconds. Enter 0 to clear.',v.state.seconds||0);if(n===null)return;more.seconds=Number(n)}
- await act(action,v.id,more);if(['play','trailer'].includes(action))$('warning').textContent='Sent to the cinema PC.';
+ const reply=await act(action,v.id,more);if(reply.message)$('warning').textContent=reply.message;
  await refresh();if(['favorite','bookmark'].includes(action))detail(list.filter(a=>a.movie===e.movie))
  })};
  add('▶ Play','play',{},'primary');if(v.state.seconds)add('Resume · '+Math.floor(v.state.seconds/60)+'m','play',{resume:true});
