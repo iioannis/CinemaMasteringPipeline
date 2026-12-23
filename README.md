@@ -1,4 +1,4 @@
-# Cinema Mastering Studio v1.7.0
+# Cinema Mastering Studio v1.8.0
 
 [Chapel Cinema PreShow metadata](PRESHOW.md) covers automatic playback files, existing library updates and permission-aware feature lookup.
 
@@ -28,7 +28,7 @@ Open Restore & Upscale in Movie Inspector for an SDR source. The bulk controls a
 
 Faithful leaves cleanup off. Presets are editable starting points for deblocking, noise or grain reduction, debanding and detail enhancement. Try a scene with faces, gradients and movement. For Topaz start with Faithful to avoid applying cleanup twice. Follow TOPAZ_HANDOFF.txt, choose the model manually, export SDR FFV1 at the requested dimensions with unchanged timing and frame count, then Resume. Use identical settings for both eyes. The separate optional Topaz branch for existing masters still uses Finalise.
 
-### Movie Inspector in v1.7.0
+### Movie Inspector in v1.8.0
 
 Start a new branch with **Restore & Upscale**. Existing renders keep their historical steps. Legacy batch processing and the edition planner remain separate.
 
@@ -72,8 +72,8 @@ Open Create 3D MKV on a completed eye pair. Enable Test clip only and enter whol
 
 ## Start here
 
-1. Close the previous Studio after finishing or cancelling the old queue. Extract v1.7.0 into a fresh folder. To keep your v1.2 PIN, approvals and project groups, copy dashboard-data/catalogue.sqlite3 and dashboard-data/projects.json if present from the stopped app to the same location in the new folder. Review Configuration and rescan the same library. Browser drafts on the previous port are separate. Update any local bookmarks and kiosk proxy from 8765 to 8766.
-2. Run Start-Dashboard.cmd and check the sidebar for v1.7.0 · 8766. Select the original in Movie library. Follow its green left and right eye boxes to **Verified eyes**. Click **Create 3D MKV**, select a layout and optional clip range, then choose **Queue 3D MKV**. This reuses the matched eye files. The source audio, chapters and existing subtitles are copied during full assembly. An HDR pair stays HDR. Choose an SDR pair or make a fresh SDR render if required. Each saved pair has its own layout choices. Scroll horizontally for the final steps. New source renders, retained pairs, saved drafts and finished outputs appear on the same diagram. The queue runs serially.
+1. Close the previous Studio after finishing or cancelling the old queue. Extract v1.8.0 into a fresh folder. To keep your v1.2 PIN, approvals and project groups, copy dashboard-data/catalogue.sqlite3 and dashboard-data/projects.json if present from the stopped app to the same location in the new folder. Review Configuration and rescan the same library. Browser drafts on the previous port are separate. Update any local bookmarks and kiosk proxy from 8765 to 8766.
+2. Run Start-Dashboard.cmd and check the sidebar for v1.8.0 · 8766. Select the original in Movie library. Follow its green left and right eye boxes to **Verified eyes**. Click **Create 3D MKV**, select a layout and optional clip range, then choose **Queue 3D MKV**. This reuses the matched eye files. The source audio, chapters and existing subtitles are copied during full assembly. An HDR pair stays HDR. Choose an SDR pair or make a fresh SDR render if required. Each saved pair has its own layout choices. Scroll horizontally for the final steps. New source renders, retained pairs, saved drafts and finished outputs appear on the same diagram. The queue runs serially.
    - After completion, click **Subtitles** on the exact playback branch, choose a UTF-8 SRT, select a three-letter language such as ell, eng, fra or spa and queue the copy. A previous subtitle default is retained unless you choose the new track as default. The new MKV includes the existing tracks without another video encode. For SBS or top/bottom use the optional stereo ASS track if supported. The original MKV is kept. Samples have no subtitle upload.
    - For multiple changes at once, use Plan editions & tracks and select the finished MKV as the base. Choosing a source render instead will create a new render. The separate Greek quick-upload tool remains for older jobs. When transferring a previous installation, stop it before copying data. The old PIN and project data are not included in the release.
 3. Half SBS remains the default. **[Experimental]** means playback on the Titan is unconfirmed. Full SBS, both top/bottom modes and all four sequential rates are selectable in Configuration, 3D tests, the planner and Create 3D MKV. For HDR eyes the sequential output retains PQ. A player or display may reject it. Choose SDR eyes for the Titan and start with a sample. 8K full and sequential modes rescale to 3840 × 2160 per eye before packing. Half layouts keep an 8K combined frame. No 16K encoding or HDMI frame-packing signalling is implied. A stereo source or existing stereo pair is needed. Protected HDR and Dolby Vision originals remain remux-only.

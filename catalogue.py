@@ -193,7 +193,7 @@ def run(spec):
     p=Path(spec['p']);d=spec['data'];require(signature(p)==spec['sig'],'Source changed since selection.')
     cm.tell('Metadata enrichment')
     e={k:d[k] for k in PUBLIC if d.get(k)}
-    e.update(movie=spec['movie'],id=uid(),version='1.7.0',technical=describe(c,p,spec['info']))
+    e.update(movie=spec['movie'],id=uid(),version='1.8.0',technical=describe(c,p,spec['info']))
     root=Path(spec['root']);folder=root/(slug(d['title'])[:70]+(' ('+d['year']+')' if d.get('year') else ''))
     require(folder.resolve().parent==root.resolve() and folder!=root,'Invalid title.')
     folder.mkdir(parents=True,exist_ok=True)
