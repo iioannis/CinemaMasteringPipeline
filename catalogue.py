@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import urllib.request,urllib.parse
-import playback
+import playback, preshow
 import cinema as cm, media_labels as ml,job_control
 from film_tools import require,publish
 DATA=cm.HERE/'dashboard-data'
@@ -97,7 +97,11 @@ def describe(c,p,extra):
     if stereo=='3D (filename)':stereo=''
     layout=extra.get('layout') or mode or stereo or '2D'
     hdr='DV' if cm.is_dv(pj) else {'smpte2084':'HDR PQ','arib-std-b67':'HLG'}.get(v.get('color_transfer'),'SDR' if v.get('color_transfer') in ('bt709','smpte170m') else 'Colour unknown')
-    sub=[dict(language=s.get('tags',{}).get('language','und'),codec=s.get('codec_name'),default=s.get('disposition',{}).get('default')) for s in pj['streams'] if s['codec_type']=='subtitle']
+    extra=dict(extra,pixelFormat=v.get('pix_fmt'),transfer=v.get('color_transfer'),matrix=v.get('color_space'),
+               range=v.get('color_range'),sampleAspectRatio=v.get('sample_aspect_ratio'),
+               displayAspectRatio=v.get('display_aspect_ratio'),fieldOrder=v.get('field_order'),
+               chapters=len(pj.get('chapters',[])))
+    sub=[dict(index=s.get('index'),title=s.get('tags',{}).get('title',''),forced=bool(s.get('disposition',{}).get('forced')),language=s.get('tags',{}).get('language','und'),codec=s.get('codec_name'),default=s.get('disposition',{}).get('default')) for s in pj['streams'] if s['codec_type']=='subtitle']
     return dict(width=v['width'],height=v['height'],codec=v['codec_name'],fps=str(cm.fps_fraction(v)),layout=layout,signal=mode,colour=hdr,primaries=v.get('color_primaries'),audio=audio,subtitles=sub,duration=float(pj['format']['duration']),**{k:v for k,v in extra.items() if k!='layout'})
 def name(e,style):
     t=e['technical'];a=next((x for x in t['audio'] if x['default']),t['audio'][0])
@@ -159,15 +163,26 @@ def plan(app,m,target):
         d=draft(c,app,m);key='movie:'+moviekey(app,m)
         movie=read(c,key) or uid();put(c,key,movie)
         settings=read(c,'settings',{})
-    info={}
+    info={'hdrOrigin':'source' if not o else 'unknown'}
     if o:
         job=next(j for j in m['jobs'] if j['id']==o['job_id'])
         info.update(topaz=bool(o['is_topaz']),reference='UHD-detail' in str(job['branch']),branch=job['branch'],source_size=[m['meta'].get('width'),m['meta'].get('height')])
         if job.get('job_file'):
-            recipe=cm.read_json(Path(job['job_file'])).get('plan',{})
+            raw=cm.read_json(Path(job['job_file']))
+            recipe=raw.get('plan',{})
+            exact=next((x for x in raw.get('outputs',[]) if x.get('path')==str(p)),{})
+            swap=exact.get('swap')
+            if swap is None:swap=(raw.get('options') or {}).get('swap',(raw.get('recipe') or {}).get('swap'))
+            if isinstance(swap,bool) and o.get('stereo'):info['swap']=swap
+            if exact.get('hdrOrigin')=='artificial' or raw.get('hdr_experiment') or recipe.get('hdr') or recipe.get('pq'):
+                info['hdrOrigin']='artificial'
+            elif raw.get('mode')=='passthrough' or raw.get('source_analysis',{}).get('hdr_detected'):
+                info['hdrOrigin']='source'
+            elif raw.get('kind')=='sbs' and raw.get('source_analysis',{}).get('hdr_detected') is False:
+                info['hdrOrigin']='artificial'
             if recipe.get('view')=='stereo' and recipe['size']!='native':
                 import editions
-                info.update(layout=editions.FORMATS[recipe['form']],swap=recipe.get('swap',False))
+                info.update(layout=editions.FORMATS[recipe['form']],swap=recipe.get('swap'))
             info['donor_audio']=any(t.get('donor') and t['kind']=='audio' for t in recipe.get('tracks',[]))
     if o and o.get('stereo') and 'layout' not in info:info['layout']=o['stereo']
     return dict(p=str(p),source=m['path'],sig=signature(p),root=str(library(app)),movie=movie,mid=m['id'],data=d,info=info,style=settings.get('style','Detailed'))
@@ -186,13 +201,15 @@ def run(spec):
     base=name(e,spec['style'])[:max(20,225-len(str(folder)))]
     for i in range(1,10000):
         stem=base+(f' [v{i}]' if i>1 else '')
-        if not any((folder/(stem+suffix)).exists() for suffix in ['.mkv','.nfo','.cinema.json','-poster.jpg','-fanart.jpg','-trailer.mp4']):break
+        if not any((folder/(stem+suffix)).exists() for suffix in ['.mkv','.nfo','.cinema.json','.playback.json','-poster.jpg','-fanart.jpg','-trailer.mp4']):break
     else:raise ValueError('Too many editions.')
     e['file']=stem+'.mkv'
     with tempfile.TemporaryDirectory(dir=root,prefix='_publishing-') as td:
         tmp=Path(td)/e['file'];embed(c,p,tmp,e)
         cm.tell('SHA-256 integrity check')
         e['sha256']=digest(tmp)
+        # Read final stream indices and dispositions after remuxing.
+        e['technical']=describe(c,tmp,dict(spec['info'],layout=e['technical']['layout']))
         files=[]
         for kind in ['poster','fanart']:
             local=Path(spec['source']).with_name(kind+'.jpg')
@@ -214,12 +231,14 @@ def run(spec):
                 while b:=src.read(4<<20):job_control.checkpoint();out.write(b)
             files.append(dest);e['trailer']=dest.name;e['trailer_hash']=digest(dest)
         nfo=tmp.with_suffix('.nfo');nfo.write_bytes(xml(e))
+        playback_file=tmp.with_suffix('.playback.json')
+        cm.write_json(playback_file,preshow.document(e))
         meta=tmp.with_suffix('.cinema.json');cm.write_json(meta,e)
         require(signature(p)==spec['sig'],'Source changed during publication.')
         job_control.checkpoint();cm.tell('Library publication')
         made=[]
         try:
-            for f in files+[nfo,tmp,meta]:
+            for f in files+[nfo,tmp,meta,playback_file]:
                 dest=folder/f.name;publish(f,dest);made.append(dest)
             e.update(path=str(folder/tmp.name),sig=signature(folder/tmp.name),mid=spec['mid'],policy={k:d[k] for k in PRIVATE if k in d})
             if e.get('trailer'):e['trailer_sig']=signature(folder/e['trailer'])
@@ -251,6 +270,9 @@ def admin(app,d):
     a=d['action']
     if a=='lookup':return tmdb(d)
     if a=='restore':return restore(app)
+    if a=='export-preshow':
+        with db() as c:rows=list(records(c,'edition:').values())
+        return preshow.export_all(rows,library(app))
     if a=='playback':
         with db(True) as c:
             if 'routing' in d:
@@ -310,6 +332,25 @@ def trailer(e):
     if not e.get('trailer'):return False
     p=Path(e['path']).with_name(e['trailer'])
     return p.is_file() and not p.is_symlink() and signature(p)==e.get('trailer_sig')
+def feature(app,c,e,profile,settings):
+    def usable(row):
+        path=Path(row['path'])
+        return (allowed(row,profile,settings) and valid(row) and not path.is_symlink()
+                and path.name==row['file'] and path.resolve().parent.parent==library(app).resolve())
+    require(usable(e),'Unavailable edition')
+    doc=preshow.document(e)
+    doc['relativeFile']=Path(e['path']).relative_to(library(app)).as_posix()
+    doc['fallbacks']=[]
+    if doc['playback']['fallbackProfile'] and e.get('cut'):
+        for other in records(c,'edition:').values():
+            if (other['movie']!=e['movie'] or other['id']==e['id'] or other.get('cut')!=e['cut']
+                    or not usable(other) or abs(other['technical']['duration']-doc['durationSeconds'])>1):
+                continue
+            candidate=preshow.document(other)
+            if candidate['playback']['preferredProfile']==doc['playback']['fallbackProfile']:
+                doc['fallbacks'].append(dict(editionId=other['id'],file=other['file']))
+    return doc
+
 def viewer(app,d,token):
     profile=d.get('profile','Genevieve')
     require(profile in PROFILES,'Unknown profile.')
@@ -317,7 +358,7 @@ def viewer(app,d,token):
         with db() as c:require(read(c,'pin'),'Set a parent PIN in Studio first.')
         require(granted(token),'Parent PIN required.')
     action=d.get('action','list')
-    with db(action!='list') as c:
+    with db(action not in ('list','preshow')) as c:
         settings=read(c,'settings',{})
         state=read(c,'viewer:'+profile,{})
         rows=[]
@@ -331,6 +372,8 @@ def viewer(app,d,token):
                 row.update(state=state.get(eid,{}),preferred=read(c,key)==eid,trailer=cantrail,poster=bool(e.get('poster')))
                 rows.append(row);continue
             if d.get('id')!=eid:continue
+            if action=='preshow':
+                return feature(app,c,e,profile,settings)
             s=state.setdefault(eid,{})
             if action=='poster':
                 path=Path(e['path']).with_name(e['poster'])

@@ -57,6 +57,12 @@ class Library(unittest.TestCase):
     self.assertEqual(len(files),2)
     self.assertTrue(any('[v2]' in f.name for f in files))
     for f in files:
+        feature=cm.read_json(f.with_suffix('.playback.json'))
+        self.assertEqual(feature['file'],f.name)
+        self.assertEqual(feature['video']['frameRate'],'24')
+        self.assertEqual(feature['sha256'],cat.digest(f))
+        self.assertNotIn('never export',str(feature))
+        self.assertFalse(feature['stereo']['enabled'])
         side=f.with_suffix('.cinema.json')
         self.assertNotIn('never export',side.read_text())
         self.assertEqual(cm.read_json(side)['sha256'],cat.digest(f))
