@@ -339,7 +339,7 @@ def run(c,o):
         if o['form'] in ed.lab.RATES or o['form'] in ed.PLAIN:mode=''
     tmpid='edition-'+o['id']
     dest=root/(src.stem+'__'+o['label'].replace(' ','-')+'-'+o['id']+'.mkv')
-    with tempfile.TemporaryDirectory(dir=root,prefix='_Edition-') as td:
+    with ed.workdir(root,'_Edition-') as td:
         tmp=Path(td);out=tmp/'final.mkv';log=tmp/'progress'
         if o.get('reference'):
             import reconstruction
@@ -394,7 +394,7 @@ def run(c,o):
         job_control.checkpoint()
         publish(out,dest)
         try:cm.write_json(root/(tmpid+'.manifest.json'),job)
-        except Exception:dest.unlink();raise
+        except Exception:publish(dest,out);raise
         stage(o,'Verified');cm.tell('[VERIFIED] '+str(dest))
     return 0
 if __name__=='__main__':

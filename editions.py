@@ -6,6 +6,88 @@ import stereo_lab as lab
 import media_labels as labels
 from film_tools import require,publish,duration,layout,verify_picture
 
+from contextlib import contextmanager
+import hashlib,shutil
+
+@contextmanager
+def workdir(root,prefix):
+    path=Path(tempfile.mkdtemp(dir=root,prefix=prefix))
+    try:
+        yield path
+    except BaseException:
+        if any(path.glob('*.mkv')):
+            print('[RECOVERY] Unverified files retained in',path,flush=True)
+        else:
+            shutil.rmtree(path,ignore_errors=True)
+        raise
+    else:
+        shutil.rmtree(path,ignore_errors=True)
+
+def encode_checkpoint(args):
+    out=Path(args[-1])
+    inputs=[cm.file_descriptor(Path(args[i+1])) for i,x in enumerate(args) if x=='-i']
+    key=hashlib.sha256(json.dumps([inputs,list(map(str,args[:-1]))],sort_keys=True).encode()).hexdigest()
+    marker=out.parent/'encoded.json'
+    for folder in out.parent.parent.glob('_Edition-*'):
+        if folder==out.parent or folder.is_symlink() or folder.resolve().parent!=out.parent.parent.resolve():continue
+        old=folder/out.name
+        try:
+            if old.is_symlink() or not old.is_file():continue
+            record=json.loads((folder/'encoded.json').read_text(encoding='utf8'))
+            if record!={'key':key,'file':cm.file_descriptor(old)}:continue
+        except (ValueError,OSError):continue
+        print('[RECOVERY] Rechecking completed encode without re-encoding:',old,flush=True)
+        publish(old,out)
+        break
+    else:
+        cm.run_cmd(args)
+        require(inputs==[cm.file_descriptor(Path(args[i+1])) for i,x in enumerate(args) if x=='-i'],'Inputs changed during encoding')
+    cm.write_json(marker,dict(key=key,file=cm.file_descriptor(out)))
+
+def subtitle_options(data):
+    args=[]
+    for i,t in enumerate(s for s in data['streams'] if s.get('codec_type')=='subtitle'):
+        tags={k.lower():v for k,v in t.get('tags',{}).items()}
+        for name in ('language','title'):
+            if tags.get(name):args.extend([f'-metadata:s:s:{i}',f'{name}={tags[name]}'])
+        flags=[k for k in ('default','forced','hearing_impaired','visual_impaired','comment','original') if t.get('disposition',{}).get(k)]
+        args.extend([f'-disposition:s:{i}','+'.join(flags) or '0'])
+    return args
+
+def subtitle_qc(source,output):
+    def tracks(data):
+        for s in data['streams']:
+            if s.get('codec_type')!='subtitle':continue
+            tags={k.lower():v for k,v in s.get('tags',{}).items()}
+            lang=(tags.get('language') or 'und').strip().lower()
+            yield dict(codec=s.get('codec_name'),language=lang,title=tags.get('title',''),
+                       **{k:bool(s.get('disposition',{}).get(k)) for k in ('default','forced','hearing_impaired')})
+    a,b=list(tracks(source)),list(tracks(output))
+    errors=[]
+    if len(a)!=len(b):errors.append(f'count {len(a)} -> {len(b)}')
+    for i,(left,right) in enumerate(zip(a,b),1):
+        for key in left:
+            if left[key]!=right[key]:errors.append(f'track {i} {key} {left[key]!r} -> {right[key]!r}')
+    require(not errors,'Subtitle inventory changed. '+'; '.join(errors))
+    print(f'[Subtitle QC] {len(a)} tracks match.',flush=True)
+
+
+def verify_subtitle_copy(c,src,out,source,pj):
+    subtitle_qc(source,pj)
+    def shapes(data):
+        return [s for s in layout(data) if s[0][0]=='subtitle']
+    if shapes(source)==shapes(pj):return
+    print('[Subtitle QC] Probe metadata differs. Comparing copied packet payloads.',flush=True)
+    def hashes(path,data):
+        tracks={s['index']:[] for s in data['streams'] if s['codec_type']=='subtitle'}
+        raw=cm.run_cmd([cm.tool(c,'ffprobe'),'-v','error','-select_streams','s','-show_packets',
+            '-show_data_hash','sha256','-show_entries','packet=stream_index,data_hash','-of','json',path],capture=True)
+        for packet in json.loads(raw)['packets']:
+            tracks[packet['stream_index']].append(packet['data_hash'])
+        return list(tracks.values())
+    for i,(a,b) in enumerate(zip(hashes(src,source),hashes(out,pj)),1):
+        require(a==b,f'Subtitle track {i} packet mismatch ({len(a)} vs {len(b)} packets)')
+
 def eyes(job):
     files=[Path(o['path']) for o in job.get('outputs',[]) if o.get('path')]
     return [next((p for p in files if f'_{side}_eye' in p.name.lower()),None) for side in ('left','right')]
@@ -176,6 +258,7 @@ def pack(c,src,job,out,form,backend,swap=False,expand=False,lossless=None,motion
     else:args+=['-filter_complex',filters,'-map','[stereo]','-map','2:a?','-c:a','copy']
     if studio_rows is not None:pass
     elif not sample:
+        args+=subtitle_options(source)
         args+=['-map','2:s?','-map','2:t?','-map_chapters','2','-map_metadata','2','-c:s','copy','-c:t','copy']
     else:args+=['-map_chapters','-1','-map_metadata','-1']
     extra=parent.get('audio_edition')
@@ -212,7 +295,9 @@ def pack(c,src,job,out,form,backend,swap=False,expand=False,lossless=None,motion
     if clip is not None:args+=['-ss','0']
     args.append(out)
     print(f'[3D] Encoding {count} {float(rate):.9f}',flush=True)
-    cm.run_cmd(args)
+    if out.name=='output.mkv' and out.parent.name.startswith('_Edition-') and not sample and studio_rows is None:
+        encode_checkpoint(args)
+    else:cm.run_cmd(args)
     print('[3D] Verifying MKV',flush=True)
     pj=cm.probe(c,out)
     result=cm.check_output(c,src,out,width=width,height=height,fps=rate,duration=audio_len if clip is not None else None)
@@ -236,8 +321,7 @@ def pack(c,src,job,out,form,backend,swap=False,expand=False,lossless=None,motion
           '-show_entries','stream=nb_read_packets','-of','json',out],capture=True)
         require(all(int(t.get('nb_read_packets',0))>0 for t in json.loads(packets)['streams']),'Missing audio packets.')
     if not sample:
-        subs=lambda data:[item for item in layout(data) if item[0][0]=='subtitle']
-        if studio_rows is None:require(subs(pj)==subs(source),'Subtitle inventory changed.')
+        if studio_rows is None:verify_subtitle_copy(c,src,out,source,pj)
         require(len(pj.get('chapters',[]))==len(source.get('chapters',[])),'Chapter count changed.')
         require(abs(duration(pj)-duration(source))<5,'Combined duration changed.')
     result.update(swap=bool(swap),hdrOrigin='artificial' if expand or (hdr and info.get('hdr_detected') is False) else 'unknown',is_hdr=hdr or expand,stereo=FORMATS[form].replace('-',' '),playback=True)
@@ -280,7 +364,7 @@ def automatic(c,src,job,save,lossless=None):
         out=root/f"{src.stem}__{label}-{job['id']}.mkv"
         require(not out.exists(),'Playback output already exists. Use a new revision.')
         cm.tell(f'[3D] {label} · encoding both views and copying audio into {out.name}')
-        with tempfile.TemporaryDirectory(dir=root,prefix='_Packing-') as td:
+        with workdir(root,'_Packing-') as td:
             tmp=Path(td)/'playback.mkv'
             result=pack(c,src,job,tmp,form,cm.encoder_backend(c,job),opts['swap'],expand,lossless)
             publish(tmp,out)
@@ -311,7 +395,7 @@ def retention(c,src,job):
                 if alias.exists():
                     known=Path(cm.read_json(side)['path'])
                     require(known.parent.resolve()==root and alias.samefile(known),'Unmanaged current file.')
-                with tempfile.TemporaryDirectory(dir=root,prefix='_Current-') as td:
+                with workdir(root,'_Current-') as td:
                     link=Path(td)/'current.mkv'
                     os.link(srcfile,link)
                     link.replace(alias)
@@ -368,7 +452,7 @@ def run(c,action,src,token,opt):
     root=src.parent/'_CinemaOutput';root.mkdir(exist_ok=True)
     job={'id':action+'-'+token,'kind':action,'mode':action,'status':'completed','source_analysis':{'source':cm.file_descriptor(src)},
          'created_utc':cm.now(),'options':opt}
-    with tempfile.TemporaryDirectory(dir=root,prefix='_Edition-') as td:
+    with workdir(root,'_Edition-') as td:
         tmp=Path(td)/'output.mkv'
         if action=='sbs':
             parent=cm.read_json(Path(opt['manifest']))
@@ -395,7 +479,7 @@ def run(c,action,src,token,opt):
         meta=Path(td)/'done.json';cm.write_json(meta,job)
         publish(tmp,dest)
         try:publish(meta,root/(job['id']+'.manifest.json'))
-        except Exception:dest.unlink();raise
+        except Exception:publish(dest,tmp);raise
         print('Verified output:',dest,flush=True)
 
 if __name__=='__main__':
