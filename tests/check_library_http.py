@@ -72,6 +72,7 @@ with tempfile.TemporaryDirectory() as td:
  assert json.load(urllib.request.urlopen(url+'list'))==[]
  try:urllib.request.urlopen(url+item['poster']);raise AssertionError()
  except urllib.error.HTTPError as ex:assert ex.code==404
+ api('catalogue',dict(action='save',mid=mid,fields=f))
  inv=api('editions',dict(movie_id=mid,action='inventory'))['tracks']
  api('editions',dict(movie_id=mid,action='queue',tracks=inv,branches=[dict(size='native',form='half',encoder='x265')]))
  for i in range(120):
@@ -79,5 +80,24 @@ with tempfile.TemporaryDirectory() as td:
     if len(q)==4 and q[-1]['status']=='completed':break
     time.sleep(.12)
  print([(x['status'],x['message']) for x in q]);assert len(q)==4 and q[-1]['status']=='completed'
+ rows=api('viewer',{})['editions']
+ assert len(rows)==1 and rows[0]['id']!=ed['id'],rows
+ loaded=api('catalogue',dict(action='load',mid=mid))
+ new=next(e for e in loaded['editions'] if e['linked'])
+ assert new['fields']['rating']=='PG' and new['fields']['decision']=='Approved'
+ linked=next(x for x in (movies/'_CinemaLibrary').glob('*/*.mkv') if x.name==new['file'])
+ stamp=linked.stat().st_mtime_ns
+ saved=api('catalogue',dict(action='save',mid=mid,fields=dict(f,title='Movie review',supervision=True)))
+ assert saved['updated']==1 and not api('viewer',{})['editions']
+ assert json.loads(linked.with_suffix('.playback.json').read_text())['title']=='Movie review'
+ assert linked.stat().st_mtime_ns==stamp
+ api('catalogue',dict(action='save',mid=mid,fields=f))
+ assert len(api('viewer',{})['editions'])==1
+ api('catalogue',dict(action='policy',id=new['id'],fields=dict(decision='Blocked')))
+ assert api('catalogue',dict(action='save',mid=mid,fields=f))['updated']==0
  assert not api('viewer',{})['editions']
+ loaded=api('catalogue',dict(action='load',mid=mid))
+ same=next(e for e in loaded['editions'] if e['id']==new['id'])
+ api('catalogue',dict(action='follow',mid=mid,id=same['id'],confirmed=True,revision=same['revision'],defaultsRevision=loaded['defaultsRevision']))
+ assert len(api('viewer',{})['editions'])==1
  print('HTTP PASS')

@@ -1529,25 +1529,45 @@
   }
   async function editMovie(mid,selection){
     catalogMid=mid;editing=null;
-    const r=await cat('load',{mid}),list=r.editions||[],current=selection===undefined?list[0]:list.find(e=>e.id===selection);
+    const r=await cat('load',{mid}),list=r.editions||[],current=list.find(e=>e.id===selection);
     const d=current?current.fields:r.fields;catalogArt=current?{}:{poster:d.poster,fanart:d.fanart};
-    const chooser='<label>Editing<select class="field" id="editTarget">'+opts([...list.map(e=>[e.id,e.file]),['','Source defaults / publish new edition']],current?.id||'')+'</select></label>';
-    const existing='<p>Updates only this edition and its PreShow details. The movie stays unchanged. Re-embed writes saved public metadata into the MKV using a temporary copy.</p><div class="bulk-actions">'+button('updateCat','Update existing edition')+button('hashCat','Verify integrity')+button('embedCat','Re-embed saved MKV tags')+'</div>';
-    showCat(lookup(mid).title,chooser+'<div class="catgrid">'+Object.entries({title:'Movie title',year:'Year',tmdb:'TMDB ID',imdb:'IMDb ID',original:'Original title',director:'Director',collection:'Collection',genres:'Genres',language:'Original language',plot:'Synopsis',us:'US rating',cut:'Cut',edition:'Edition name',model:'Topaz model',playback:'Playback profile',automation:'Automation preset'}).map(([k,n])=>item(k,n,d[k])).join('')+item('rating','UK · BBFC',d.rating,ratings)+'</div>'+button('lookupMeta','Look up on TMDB')+'<div id="hits"></div><p>This product uses the TMDB API but is not endorsed or certified by TMDB. Check classification against the exact cut.</p>'+policy(d)+(current?existing:'<h3>Library copy</h3><select class="field" id="catTarget">'+opts([['','Original'],...r.outputs.map(n=>[n,n])],'')+'</select><p>Choose the exact edition reviewed. A new copy and sidecars will be written to _CinemaLibrary. Other versions keep separate permissions.</p><div class="bulk-actions">'+button('saveCat','Save source defaults')+button('publishCat','Publish new edition')+'</div>'));
+    const chooser='<label>Editing<select class="field" id="editTarget">'+opts([['','Movie defaults · '+list.filter(e=>e.linked).length+' linked'],...list.map(e=>[e.id,(e.linked?'Linked · ':'Independent · ')+e.file])],current?.id||'')+'</select></label>';
+    const existing='<p>'+(current?.linked?'Following movie defaults. Editing shared details or permissions here makes this edition independent.':'Independent review. Link only if you have checked this is the same cut.')+' Changing the cut resets access for review. Re-embedding requires a full temporary copy.</p><div class="bulk-actions">'+(current?.linked?button('unlinkCat','Keep independent'):button('followCat','Use movie defaults'))+button('updateCat','Update existing edition')+button('hashCat','Verify integrity')+button('embedCat','Re-embed saved MKV tags')+'</div>';
+    showCat(lookup(mid).title,chooser+'<div class="catgrid">'+Object.entries({title:'Movie title',year:'Year',tmdb:'TMDB ID',imdb:'IMDb ID',original:'Original title',director:'Director',collection:'Collection',genres:'Genres',language:'Original language',plot:'Synopsis',us:'US rating',cut:'Cut',edition:'Edition name',model:'Topaz model',playback:'Playback profile',automation:'Automation preset'}).map(([k,n])=>item(k,n,d[k])).join('')+item('rating','UK · BBFC',d.rating,ratings)+'</div>'+button('lookupMeta','Look up on TMDB')+'<div id="hits"></div><p>This product uses the TMDB API but is not endorsed or certified by TMDB. Check classification against the exact cut.</p>'+policy(d)+(current?existing:'<p>Movie defaults apply to verified same-cut derivatives and linked editions. Independent editions retain their own reviews. Select a filename above to edit one edition.</p><div class="bulk-actions">'+button('saveCat','Save movie defaults')+'</div><h3>Publish a new copy</h3><select class="field" id="catTarget">'+opts([['','Original'],...r.outputs.map(n=>[n,n])],'')+'</select><label><input id="followNew" type="checkbox" '+(d._inherit?'checked':'')+'> Follow saved movie defaults for the same cut</label><p>For a different cut, uncheck this option and review separately. Publishing writes a full library copy.</p><div class="bulk-actions">'+button('publishCat','Publish new edition')+'</div>'));
     $('editTarget').onchange=go(()=>editMovie(mid,$('editTarget').value));
     if(current){
       const ref={mid,id:current.id,revision:current.revision};
+      const linkButton=current.linked?'unlinkCat':'followCat';
+      $(linkButton).onclick=go(async()=>{
+        const question=current.linked?'Keep the current saved rating and permissions independent of future movie changes?':'Confirm this is the same cut as '+r.fields.title+' ('+r.fields.cut+'). Replace this edition’s shared metadata and permissions with saved movie defaults?';
+        if(!confirm(question+' Unsaved edits will be discarded.'))return catMsg('Cancelled.');
+        await cat(current.linked?'unlink':'follow',{...ref,defaultsRevision:r.defaultsRevision,confirmed:true});
+        await refresh();await editMovie(mid,current.id);
+      });
       $('updateCat').onclick=go(async()=>{
         const result=await cat('update',{...ref,fields:fields(),...catalogArt});
         $('catalog').close();await refresh();
-        notice(result.warnings?.length?'Saved. Artwork unavailable for '+result.warnings.join(', '):'Edition updated. Movie unchanged.');
+        notice(result.warnings?.length?'Saved. Artwork unavailable for '+result.warnings.join(', '):result.review?'Cut changed. Review required.':result.linked?'Edition updated. Still linked.':'Independent edition updated. Movie unchanged.');
       });
       for(const [key,a] of [['embedCat','reembed'],['hashCat','verify']])$(key).onclick=go(async()=>{
         if(!confirm((a==='reembed'?'Rewrite the MKV using saved tags? This requires a temporary full copy.':'Read the whole file to verify integrity?')+' Unsaved form edits will be discarded.'))return catMsg('Cancelled.');
         await cat(a,ref);$('catalog').close();await refresh();pageTo('queue');
       });
     }
-    if(!current)$('catTarget').onchange=()=>{for(const k of ['family','guests','trailerApproved'])$('cat_'+k).checked=false;$('cat_decision').value='Review';$('cat_rating').value='Unrated';catMsg('Review this edition and confirm its UK rating.')};
+    if(!current){
+      $('followNew').onchange=()=>{
+        if($('followNew').checked)return editMovie(mid,'');
+        for(const k of ['family','guests','trailerApproved'])$('cat_'+k).checked=false;
+        $('cat_decision').value='Blocked';$('cat_rating').value='Unrated';
+        catMsg('Review the selected edition separately before publishing.');
+      };
+      $('catTarget').onchange=()=>{if(!$('followNew').checked)$('followNew').onchange()};
+      $('cat_cut').onchange=()=>{
+        if(val('cut').trim().toLowerCase()!==(d.cut||'').trim().toLowerCase()){
+          $('followNew').checked=false;$('followNew').onchange();
+        }
+      };
+    }
     async function find(id){
       const res=await cat('lookup',{title:val('title'),year:val('year'),tmdb:id});
       if(res.matches){$('hits').innerHTML=res.matches.map(x=>'<button class="btn btn-outline" data-match="'+x.id+'">'+esc(x.title+' '+x.year)+'</button>').join('');catMsg('Select the matching film.');return}
@@ -1559,7 +1579,11 @@
     if(current)return;
     for(const [key,a] of [['saveCat','save'],['publishCat','publish']])$(key).onclick=go(async()=>{
       if(a==='publish'&&!confirm('Publish this exact edition with the displayed classification and permissions?'))return catMsg('Cancelled.');
-      await cat(a,{mid,fields:fields(),...catalogArt,target:$('catTarget').value});$('catalog').close();await refresh();if(a==='publish')pageTo('queue');
+      if(a==='save'&&list.some(e=>e.linked)&&!confirm('Update all linked editions for this cut? Other cuts will keep their existing reviews and become independent.'))return catMsg('Cancelled.');
+      const result=await cat(a,{mid,fields:fields(),...catalogArt,target:$('catTarget').value,inherit:$('followNew').checked,defaultsRevision:r.defaultsRevision});
+      $('catalog').close();await refresh();
+      if(a==='publish')pageTo('queue');
+      else notice('Movie defaults saved · '+result.updated+' linked editions updated · '+result.detached+' detached.');
     });
   }
   async function playbackSettings(){
@@ -1618,7 +1642,7 @@
     for(const b of $('catBody').querySelectorAll('[data-hash]'))b.onclick=go(async()=>{const e=r.editions[b.dataset.hash];await cat('verify',{mid:e.mid,id:e.id});catMsg('Integrity check queued.')});
     for(const b of $('catBody').querySelectorAll('[data-policy]'))b.onclick=()=>{
       const e=r.editions[b.dataset.policy];
-      showCat(e.file+' · '+e.rating,policy(e.policy)+item('device','Preferred device','Titan',devices)+flag('preferred','Make preferred for this device',false)+button('savePolicy','Save edition rules'));
+      showCat(e.file+' · '+e.rating,policy(e.policy)+item('device','Preferred device','Titan',devices)+flag('preferred','Make preferred for this device',false)+button('savePolicy','Save independent edition rules'));
       $('savePolicy').onclick=go(async()=>{await cat('policy',{id:e.id,fields:fields(),device:val('device'),preferred:$('cat_preferred').checked});await family()});
     };
   }
@@ -1628,10 +1652,10 @@
 
   async function boot(){
     const build=$('build');
-    if(build.dataset.version!=='1.9.1'||!$('movieTree')||$('sbsForm').options.length!==12){
-      alert('Mixed dashboard files. Extract v1.9.1 into a fresh folder.');return;
+    if(build.dataset.version!=='1.9.2'||!$('movieTree')||$('sbsForm').options.length!==12){
+      alert('Mixed dashboard files. Extract v1.9.2 into a fresh folder.');return;
     }
-    build.textContent='v1.9.1 · '+location.port;
+    build.textContent='v1.9.2 · '+location.port;
     try{await api('/api/state')}catch(err){
       if(err.status===403){
         const modal=$('catalog');showCat('Parent access','<input class="field" type="password" id="unlockPin" placeholder="Parent PIN">'+button('unlock','Unlock'));

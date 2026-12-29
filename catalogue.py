@@ -202,6 +202,107 @@ def embed(c,p,tmp,e):
     require(tracks(check)==tracks(orig) and len(check.get('chapters',[]))==len(orig.get('chapters',[])),'Track or chapter change.')
 def library(app):return Path(app.root)/'_CinemaLibrary'
 def eligible(m):return [o for o in m['outputs'] if o.get('verified') and not any(o.get(k) for k in ('sample','video_only','is_stereo_eye'))]
+# A review belongs to this source revision and cut, never just a title or project.
+SHARED=[k for k in PUBLIC if k not in ('edition','model','playback','automation')]
+def cut_key(d):
+    return ' '.join((d.get('cut') or '').casefold().split())
+
+def lineage(m,o,raw):
+    """Return the original running time only for known, uncut transformations."""
+    if not raw or raw.get('status')!='completed' or raw.get('sample'):return 0
+    src=cm.file_descriptor(Path(m['path']))
+    kind=raw.get('kind','pipeline')
+    if kind=='topaz_post':
+        if not raw.get('source') or Path(raw['source']).resolve()!=Path(src['path']):return 0
+        try:raw=cm.read_json(Path(raw['source_manifest']))
+        except (KeyError,OSError,ValueError):return 0
+        if raw.get('status')!='completed' or raw.get('sample'):return 0
+        kind=raw.get('kind','pipeline')
+    if kind not in ('pipeline','sbs','edition'):return 0
+    analysis=raw.get('source_analysis',{})
+    if analysis.get('source')!=src:return 0
+    plan=raw.get('plan') or {}
+    if plan.get('preview') or (raw.get('options') or {}).get('clip') or raw.get('audio_edition'):return 0
+    if kind=='edition' and (plan.get('base')!=src or plan.get('source')!=src):return 0
+    if any(t.get('donor') or t.get('asset') or t.get('file')!=src for t in plan.get('tracks',[])):return 0
+    for info in (raw,plan,raw.get('options') or {}):
+        if info.get('cut') and cut_key(info)!=cut_key(o):return 0
+        if any(info.get(k) for k in ('donor','trim','clip','edited','joined','content_changed')):return 0
+    duration=float(analysis.get('duration') or 0)
+    return duration if 0<duration<float('inf') else 0
+
+def bind(spec,defaults,automatic=False):
+    fields=spec['data']
+    follow=(defaults.get('_inherit') and cut_key(defaults) and cut_key(fields)==cut_key(defaults)
+            and spec.get('same') and defaults.get('_sig')==signature(spec['source'])
+            and all((fields.get(k) or '')==(defaults.get(k) or '') for k in SHARED+PRIVATE))
+    if follow:
+        spec['link']=dict(sig=defaults['_sig'],cut=cut_key(defaults))
+        spec['defaultsRevision']=revision(defaults)
+        spec['reviewedTrailer']=defaults.get('_trailer')
+    elif automatic:
+        fields.update(decision='Blocked',family=False,guests=False,trailerApproved=False,rating='Unrated')
+    return spec
+
+def inherit(e,x):
+    updated=dict(e)
+    for k in SHARED:
+        if x.get(k):updated[k]=x[k]
+        else:updated.pop(k,None)
+    updated['policy']={k:x[k] for k in PRIVATE if k in x}
+    if e.get('trailer'):
+        updated['policy']['trailerApproved']=bool(x.get('trailerApproved') and x.get('_trailer')
+            and x['_trailer']==e.get('trailer_hash') and trailer(e))
+    return updated
+
+def save_defaults(app,m,x,expected=None):
+    key='draft:'+m['id']
+    src=Path(m['path'])
+    trail=src.with_name(src.stem+'-trailer.mp4')
+    if x.get('trailerApproved') and trail.is_file() and not trail.is_symlink():
+        x['_trailer']=digest(trail)
+    x['_inherit']=True
+    undo=[];count=0;detached=0
+    try:
+        with db(True) as con:
+            previous=draft(con,app,m)
+            require(not expected or expected==revision(previous),'Movie defaults changed. Reopen the editor.')
+            require(signature(src)==x['_sig'],'Source changed. Reopen the editor.')
+            for eid,old in records(con,'edition:').items():
+                if old.get('mid')!=m['id'] or not old.get('link'):continue
+                if old['link']!=dict(sig=x['_sig'],cut=cut_key(x)) or not cut_key(x):
+                    # Preserve the old cut's own review, but never transfer it to a new cut.
+                    old.pop('link');put(con,'edition:'+eid,old);detached+=1
+                    continue
+                e=inherit(old,x)
+                if public_record(e)!=public_record(old):
+                    p=checked(old,library(app))
+                    for dest,raw in sidecars(p,e).items():
+                        require(not dest.is_symlink(),'Unexpected sidecar link.')
+                        old_bytes=dest.read_bytes() if dest.exists() else None
+                        atomic_bytes(dest,raw)
+                        undo.append((dest,old_bytes))
+                put(con,'edition:'+eid,e);count+=1
+            put(con,key,x)
+    except BaseException:
+        for dest,raw in reversed(undo):
+            if raw is None:dest.unlink(missing_ok=True)
+            else:atomic_bytes(dest,raw)
+        raise
+    return dict(updated=count,detached=detached)
+
+def atomic_bytes(dest,raw):
+    with tempfile.NamedTemporaryFile(dir=dest.parent,delete=False) as f:
+        tmp=Path(f.name)
+        f.write(raw)
+    try:os.replace(tmp,dest)
+    finally:tmp.unlink(missing_ok=True)
+
+def sidecars(p,e):
+    return {p.with_suffix('.nfo'):xml(e),
+            p.with_suffix('.playback.json'):json.dumps(preshow.document(e),indent=2).encode(),
+            p.with_suffix('.cinema.json'):json.dumps(public_record(e),indent=2).encode()}
+
 def plan(app,m,target):
     o=next((x for x in eligible(m) if x['name']==target),None)
     require(not target or o,'Select a complete verified edition.')
@@ -210,6 +311,7 @@ def plan(app,m,target):
         d=draft(c,app,m);key='movie:'+moviekey(app,m)
         movie=read(c,key) or uid();put(c,key,movie)
         settings=read(c,'settings',{})
+    raw=None
     info={'hdrOrigin':'source' if not o else 'unknown'}
     if o:
         job=next(j for j in m['jobs'] if j['id']==o['job_id'])
@@ -232,7 +334,7 @@ def plan(app,m,target):
                 info.update(layout=editions.FORMATS[recipe['form']],swap=recipe.get('swap'))
             info['donor_audio']=any(t.get('donor') and t['kind']=='audio' for t in recipe.get('tracks',[]))
     if o and o.get('stereo') and 'layout' not in info:info['layout']=o['stereo']
-    return dict(p=str(p),source=m['path'],sig=signature(p),root=str(library(app)),movie=movie,mid=m['id'],data=d,info=info,style=settings.get('style','Detailed'))
+    return dict(same=True if not o else lineage(m,d,raw),p=str(p),source=m['path'],sig=signature(p),root=str(library(app)),movie=movie,mid=m['id'],data=d,info=info,style=settings.get('style','Detailed'))
 def public_record(e):
     return {k:v for k,v in e.items() if k in PUBLIC or k in (
         'movie','id','version','technical','file','sha256','poster','fanart','trailer','trailer_hash')}
@@ -247,12 +349,10 @@ def checked(e,root):
             'Edition missing or changed. Verify the library before editing.')
     return p
 
-def replace_record(root,old,e,assets=None,media=None):
+def replace_record(root,old,e,assets=None,media=None,expected=None):
     p=checked(old,root)
     writes=dict(assets or {})
-    writes[p.with_suffix('.nfo')]=xml(e)
-    writes[p.with_suffix('.playback.json')]=json.dumps(preshow.document(e),indent=2).encode()
-    writes[p.with_suffix('.cinema.json')]=json.dumps(public_record(e),indent=2).encode()
+    writes.update(sidecars(p,e))
     tmp=Path(tempfile.mkdtemp(dir=root,prefix='_metadata-'))
     cleanup=True
     try:
@@ -265,6 +365,9 @@ def replace_record(root,old,e,assets=None,media=None):
         undo=[]
         try:
             with db(True) as con:
+                if expected:
+                    latest=read(con,'draft:'+expected[0],{})
+                    require(dict(dict(cut='Theatrical'),**latest)==expected[1],'Defaults changed. Reopen the editor.')
                 key='edition:'+old['id']
                 require(read(con,key)==old,'Edition changed. Reopen the editor.')
                 checked(old,root)
@@ -297,6 +400,11 @@ def update_edition(app,old,d):
     e['policy']={k:x[k] for k in PRIVATE if k in x}
     if e.get('trailer') and e['policy'].get('trailerApproved') and not old.get('policy',{}).get('trailerApproved'):
         require(trailer(old) and digest(p.with_name(e['trailer']))==e.get('trailer_hash'),'Trailer changed.')
+    if old.get('link') and (any(e.get(k)!=old.get(k) for k in SHARED) or e['policy']!=old.get('policy')):
+        e.pop('link')
+    if cut_key(old)!=cut_key(e):
+        e['policy'].update(decision='Blocked',family=False,guests=False,trailerApproved=False)
+        e['rating']='Unrated'
     assets={};warnings=[]
     for key,size in [('poster','w500'),('fanart','w1280')]:
         path=d.get(key)
@@ -315,7 +423,7 @@ def update_edition(app,old,d):
             key='edition:'+e['id']
             require(read(con,key)==old,'Edition changed. Reopen the editor.')
             put(con,key,e)
-    return dict(warnings=warnings)
+    return dict(warnings=warnings,linked=bool(e.get("link")),review=cut_key(old)!=cut_key(e))
 
 def reembed(c,spec):
     with db() as con:old=read(con,'edition:'+spec['reembed'])
@@ -340,7 +448,13 @@ def run(spec):
     p=Path(spec['p']);d=spec['data'];require(signature(p)==spec['sig'],'Source changed since selection.')
     cm.tell('Metadata enrichment')
     e={k:d[k] for k in PUBLIC if d.get(k)}
-    e.update(movie=spec['movie'],id=uid(),version='1.9.1',technical=describe(c,p,spec['info']))
+    e.update(movie=spec['movie'],id=uid(),version='1.9.2',technical=describe(c,p,spec['info']))
+    link=spec.get('link')
+    if link and spec['same'] is not True and not abs(e['technical']['duration']-spec['same'])<=1:
+        link=None
+        d.update(decision='Blocked',family=False,guests=False,trailerApproved=False)
+        e['rating']='Unrated'
+        cm.tell('Duration changed. Independent parental review required.')
     root=Path(spec['root']);folder=root/(slug(d['title'])[:70]+(' ('+d['year']+')' if d.get('year') else ''))
     require(folder.resolve().parent==root.resolve() and folder!=root,'Invalid title.')
     folder.mkdir(parents=True,exist_ok=True)
@@ -391,7 +505,16 @@ def run(spec):
                 dest=folder/f.name;publish(f,dest);made.append(dest)
             e.update(path=str(folder/tmp.name),sig=signature(folder/tmp.name),mid=spec['mid'],policy={k:d[k] for k in PRIVATE if k in d})
             if e.get('trailer'):e['trailer_sig']=signature(folder/e['trailer'])
-            with db(True) as con:put(con,'edition:'+e['id'],e)
+            with db(True) as con:
+                if link:
+                    latest=read(con,'draft:'+spec['mid'],{})
+                    if signature(spec['source'])==link['sig'] and revision(latest)==spec['defaultsRevision']:
+                        e['link']=link
+                    else:
+                        e['policy'].update(decision='Blocked',family=False,guests=False,trailerApproved=False)
+                        cm.tell('Review changed during publication. Copy retained independently and blocked pending review.')
+                    if e.get('trailer') and e['trailer_hash']!=spec.get('reviewedTrailer'):e['policy']['trailerApproved']=False
+                put(con,'edition:'+e['id'],e)
         except BaseException:
             for f in made:f.unlink(missing_ok=True)
             raise
@@ -443,8 +566,9 @@ def admin(app,d):
     if a=='policy':
         with db(True) as c:
             k='edition:'+d['id'];e=read(c,k);require(e,'Unknown edition.')
-            item=clean(dict(e,**d['fields']))
+            item=clean({**e,**e.get('policy',{}),**d['fields']})
             e['policy']={k:item[k] for k in PRIVATE if k in item}
+            e.pop('link',None)
             if e.get('trailer') and e['policy'].get('trailerApproved'):
                 trailer=Path(e['path']).with_name(e['trailer'])
                 require(digest(trailer)==e.get('trailer_hash'),'Trailer changed.')
@@ -455,10 +579,28 @@ def admin(app,d):
     m=app.movie(d['mid'])
     if a=='load':
         with db() as c:
-            editions=[dict(id=e['id'],file=e['file'],revision=revision(e),
+            editions=[dict(id=e['id'],file=e['file'],linked=bool(e.get('link')),revision=revision(e),
                       fields={**{k:e[k] for k in PUBLIC if k in e},**e.get('policy',{})})
                       for e in records(c,'edition:').values() if e.get('mid')==m['id']]
-            return dict(fields=draft(c,app,m),outputs=[o['name'] for o in eligible(m)],editions=editions)
+            return dict(fields=draft(c,app,m),defaultsRevision=revision(draft(c,app,m)),outputs=[o['name'] for o in eligible(m)],editions=editions)
+    if a=='unlink':
+        with db(True) as c:
+            e=read(c,'edition:'+d['id'])
+            require(e and e.get('mid')==m['id'] and revision(e)==d['revision'],'Reopen this edition.')
+            e.pop('link',None);put(c,'edition:'+e['id'],e)
+        return {}
+    if a=='follow':
+        with db(True) as c:
+            e=read(c,'edition:'+d['id'])
+            require(e and e.get('mid')==m['id'] and revision(e)==d['revision'],'Reopen this edition.')
+            x=draft(c,app,m)
+            require(x.get('_inherit') and revision(x)==d.get('defaultsRevision'),'Save movie defaults first and reopen this edition.')
+            require(d.get('confirmed') is True and cut_key(e) and cut_key(e)==cut_key(x),'Confirm the same cut before linking.')
+        checked(e,library(app))
+        updated=inherit(e,x)
+        updated['link']=dict(sig=x['_sig'],cut=cut_key(x))
+        replace_record(library(app),e,updated,expected=(m['id'],x))
+        return {}
     if a in ('update','reembed'):
         with db() as c:e=read(c,'edition:'+d['id'])
         require(e and e.get('mid')==m['id'],'Select an edition of this movie.')
@@ -471,9 +613,14 @@ def admin(app,d):
         return queue(app,m,dict(check=e['sha256'],path=e['path']))
     if a in ('save','publish'):
         x=clean(d['fields']);x.update(_sig=signature(m['path']),poster=d.get('poster'),fanart=d.get('fanart'))
-        with db(True) as c:put(c,'draft:'+m['id'],x)
-        if a=='publish':return queue(app,m,plan(app,m,d.get('target')))
-        return {}
+        x.setdefault('cut','Theatrical')
+        if a=='save':return save_defaults(app,m,x,d.get('defaultsRevision'))
+        spec=plan(app,m,d.get('target'))
+        defaults=spec['data'];spec['data']=x
+        if d.get('inherit'):
+            bind(spec,defaults)
+            require(spec.get('link'),'Save movie defaults first, or publish with an independent review.')
+        return queue(app,m,spec)
     raise ValueError('Unknown action.')
 sessions={};fails=[]
 def secure(pin,salt):return hashlib.pbkdf2_hmac('sha256',pin.encode(),salt.encode(),400000).hex()
@@ -574,8 +721,7 @@ def auto_finish(app,task,previous):
     for out in eligible(m):
         if out['path'] in previous:continue
         spec=plan(app,m,out['name'])
-        # New renders require a fresh review. Never copy a private grant to a different cut.
-        spec['data'].update(decision='Blocked',guests=False,family=False,trailerApproved=False)
+        bind(spec,spec['data'],automatic=True)
         with app.cv:
             if task.get('cancel_requested'):return
             queue(app,m,spec)
