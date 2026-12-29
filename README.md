@@ -1,4 +1,10 @@
-# Cinema Mastering Studio v1.8.1
+# Cinema Mastering Studio v1.9.0
+
+## Source restoration
+
+Open Restore & Upscale in Movie Inspector. Apply suggestion uses source dimensions. Compare frame measures blocking and blur on a short section and shows a matched SDR comparison. Check a moving sample before committing to the whole film.
+
+For compressed SD, tune deblocking, noise reduction, deringing and sharpening. Optional two-pass upscaling uses a 1080 intermediate before 4K or 8K. Topaz requires a manual handoff. Retaining lossless FFV1 checkpoints costs disk space but allows compatible later stages to resume. Neither scaling nor synthetic HDR can recover all missing detail.
 
 [Chapel Cinema PreShow metadata](PRESHOW.md) covers automatic playback files, existing library updates and permission-aware feature lookup.
 
@@ -28,13 +34,13 @@ Open Restore & Upscale in Movie Inspector for an SDR source. The bulk controls a
 
 Faithful leaves cleanup off. Presets are editable starting points for deblocking, noise or grain reduction, debanding and detail enhancement. Try a scene with faces, gradients and movement. For Topaz start with Faithful to avoid applying cleanup twice. Follow TOPAZ_HANDOFF.txt, choose the model manually, export SDR FFV1 at the requested dimensions with unchanged timing and frame count, then Resume. Use identical settings for both eyes. The separate optional Topaz branch for existing masters still uses Finalise.
 
-### Movie Inspector in v1.8.1
+### Movie Inspector in v1.9.0
 
 Start a new branch with **Restore & Upscale**. Existing renders keep their historical steps. Legacy batch processing and the edition planner remain separate.
 
 1. Choose the engine, resolution and restoration preset. For a test select **Test clip only**. Enter the start and duration in seconds or edit the end. Use 0 and 15 for a first check.
 2. Finishing can use a separate same-size Topaz handoff before sharpening, grain, contrast and saturation. When using Topaz twice, complete the first handoff and select Resume job before opening the second set of instructions.
-3. HDR processing creates one experimental PQ branch. Leave it off for SDR. To compare the two, keep the finishing checkpoint and rerun HDR processing with the other setting.
+3. Choose SDR only, HDR only or both for 2D. Keep the finishing checkpoint for later grade changes.
 4. Motion processing applies to 2D video or each eye. Select 30 fps per eye for Sequential 60. Repeat/drop is the simpler first playback test. Interpolation synthesises additional frames and may introduce artefacts. A matching frame rate passes through. If the sequential layout requires a different rate, packing adapts it by repeating or dropping frames.
 5. Choose the MKV settings. Only stereo sources offer eye order and layout. Encoding, audio muxing and verification run in sequence. Add subtitles to a full output afterwards.
 
@@ -72,8 +78,8 @@ Open Create 3D MKV on a completed eye pair. Enable Test clip only and enter whol
 
 ## Start here
 
-1. Close the previous Studio after finishing or cancelling the old queue. Extract v1.8.1 into a fresh folder. To keep your v1.2 PIN, approvals and project groups, copy dashboard-data/catalogue.sqlite3 and dashboard-data/projects.json if present from the stopped app to the same location in the new folder. Review Configuration and rescan the same library. Browser drafts on the previous port are separate. Update any local bookmarks and kiosk proxy from 8765 to 8766.
-2. Run Start-Dashboard.cmd and check the sidebar for v1.8.1 · 8766. Select the original in Movie library. Follow its green left and right eye boxes to **Verified eyes**. Click **Create 3D MKV**, select a layout and optional clip range, then choose **Queue 3D MKV**. This reuses the matched eye files. The source audio, chapters and existing subtitles are copied during full assembly. An HDR pair stays HDR. Choose an SDR pair or make a fresh SDR render if required. Each saved pair has its own layout choices. Scroll horizontally for the final steps. New source renders, retained pairs, saved drafts and finished outputs appear on the same diagram. The queue runs serially.
+1. Close the previous Studio after finishing or cancelling the old queue. Extract v1.9.0 into a fresh folder. To keep your v1.2 PIN, approvals and project groups, copy dashboard-data/catalogue.sqlite3 and dashboard-data/projects.json if present from the stopped app to the same location in the new folder. Review Configuration and rescan the same library. Browser drafts on the previous port are separate. Update any local bookmarks and kiosk proxy from 8765 to 8766.
+2. Run Start-Dashboard.cmd and check the sidebar for v1.9.0 · 8766. Select the original in Movie library. Follow its green left and right eye boxes to **Verified eyes**. Click **Create 3D MKV**, select a layout and optional clip range, then choose **Queue 3D MKV**. This reuses the matched eye files. The source audio, chapters and existing subtitles are copied during full assembly. An HDR pair stays HDR. Choose an SDR pair or make a fresh SDR render if required. Each saved pair has its own layout choices. Scroll horizontally for the final steps. New source renders, retained pairs, saved drafts and finished outputs appear on the same diagram. The queue runs serially.
    - After completion, click **Subtitles** on the exact playback branch, choose a UTF-8 SRT, select a three-letter language such as ell, eng, fra or spa and queue the copy. A previous subtitle default is retained unless you choose the new track as default. The new MKV includes the existing tracks without another video encode. For SBS or top/bottom use the optional stereo ASS track if supported. The original MKV is kept. Samples have no subtitle upload.
    - For multiple changes at once, use Plan editions & tracks and select the finished MKV as the base. Choosing a source render instead will create a new render. The separate Greek quick-upload tool remains for older jobs. When transferring a previous installation, stop it before copying data. The old PIN and project data are not included in the release.
 3. Half SBS remains the default. **[Experimental]** means playback on the Titan is unconfirmed. Full SBS, both top/bottom modes and all four sequential rates are selectable in Configuration, 3D tests, the planner and Create 3D MKV. For HDR eyes the sequential output retains PQ. A player or display may reject it. Choose SDR eyes for the Titan and start with a sample. 8K full and sequential modes rescale to 3840 × 2160 per eye before packing. Half layouts keep an 8K combined frame. No 16K encoding or HDMI frame-packing signalling is implied. A stereo source or existing stereo pair is needed. Protected HDR and Dolby Vision originals remain remux-only.
@@ -219,7 +225,7 @@ For a specific scene select the movie checkbox and choose Sample. Set the start 
 Install alongside v0.10. Wait for any old queue to finish and close its dashboard console before starting this one. Check your movie folder, scratch path, tool locations and encoder settings. This package has its own config and queue.
 
 1. Select one SDR rip in Movie library. Choose Free processing, native, 4K or 8K, and a 30-second sample. Pick a start time within the film. Choose Full movie explicitly for a complete render.
-2. Enable Experimental SDR → HDR. Start with Conservative. Run selected. Under _CinemaOutput compare the SDR and HDR-PQ files on the same display. Inspect skin tones, white shirts, bright windows and shadows. Confirm your player recognises PQ.
+2. Select both 2D editions. Start with Conservative. Run selected. Under _CinemaOutput compare the SDR and HDR-PQ files on the same display. Inspect skin tones, white shirts, bright windows and shadows. Confirm your player recognises PQ.
 3. For a full 2D film both files get original audio and subtitles via MKVToolNix. 2D samples are video only. Allow room for both video encodes and both muxes plus extra space when using scratch on another drive. Post-Topaz takes the SDR member of a pair. The dashboard can still request HDR acknowledgement for the title.
 
 2D uses one FFmpeg graph with two 10-bit HEVC outputs from shared frames. Requires zscale, lutrgb and either libx265 or two concurrent HEVC NVENC sessions. The colour conversion runs on CPU even with NVENC. If the driver rejects concurrent sessions, use x265. MVC applies matching PQ filters to both views during assembly.

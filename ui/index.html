@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="theme-color" content="#10131c"/>
   <title>Cinema Mastering Studio</title>
-  <link rel="stylesheet" href="/styles.css?v=181"/>
+  <link rel="stylesheet" href="/styles.css?v=190"/>
 </head>
 <body>
   <div class="shell">
     <aside class="sidebar">
       <div class="branding">
         <div class="brand-symbol">◉</div>
-        <div><strong>CINEMA</strong><span>MASTERING STUDIO <small id="build" data-version="1.8.1">v1.8.1</small></span></div>
+        <div><strong>CINEMA</strong><span>MASTERING STUDIO <small id="build" data-version="1.9.0">v1.9.0</small></span></div>
       </div>
       <div class="nav-overline">WORKSPACE</div>
       <nav class="navigation" aria-label="Main">
@@ -69,7 +69,7 @@
             <div id="clipLength" hidden class="option"><label for="sample">Clip duration (seconds)</label><input class="field" type="number" id="sample" value="30" min="1" max="3600" step="1"/></div>
             <div id="clipStart" hidden class="option"><label for="sampleAt">Start (HH:MM:SS)</label><input class="field" id="sampleAt" value="00:00:00" maxlength="8" placeholder="00:00:00"/></div>
             <div class="option"><label for="hdrProfile">HDR profile</label><select class="field" id="hdrProfile" disabled><option value="conservative">Conservative · 250 nits</option><option value="balanced">Balanced · 400 nits</option><option value="aggressive">Aggressive · 600 nits</option></select></div>
-            <label class="toggle-option"><input type="checkbox" id="hdrExperiment"/> Experimental SDR → HDR</label>
+            <div class="option"><label for="gradeChoice">2D editions · conventional</label><select id="gradeChoice" class="field"><option value="sdr">SDR only</option><option value="hdr">HDR only · experimental</option><option value="both">SDR + HDR</option></select><input type="checkbox" hidden id="hdrExperiment"><small>For MVC, either HDR choice adds HDR to SDR.</small></div>
             <label hidden><input type="checkbox" id="skipGreek" checked/> Legacy checkpoint</label>
             <label class="toggle-option"><input id="extraAudio" type="checkbox"/> 3D · Include latest added soundtrack</label><p class="microcopy"><strong id="clipHint"></strong> 3D playback files include audio. Individual eye archives are silent.</p>
           </div>
@@ -82,7 +82,7 @@
           <div id="movieDetailEmpty" class="empty">Choose a movie from the table to inspect its mastering history.</div>
           <div id="movieDetail" hidden>
             <button class="btn btn-primary" id="startRestore">Restore &amp; Upscale</button> <button class="btn btn-outline" id="openPlanner">Plan editions &amp; tracks</button> <button id="createSbs" hidden class="btn btn-primary">Create 3D MKV</button> <button class="btn btn-outline" id="copyMovie">Copy details</button> <button id="openSubs" class="btn btn-outline" data-tip="Extract English or embed Greek subtitles into a new MKV.">Greek quick upload</button><div id="branchHistory"></div><div id="audioList"></div><div id="detailMeta" class="metadata-grid"></div>
-            <div class="section-caption">MASTERING PIPELINE · v1.8.1</div>
+            <div class="section-caption">MASTERING PIPELINE · v1.9.0</div>
             <div class="pipelineLegend" role="group" aria-label="Pipeline colour legend">
               <strong>Pipeline key</strong>
               <span style="--key:#68dca4">Complete</span>
@@ -154,7 +154,7 @@
         </article>
         <article class="panel note-panel"><span class="eyebrow">COLOUR MANAGEMENT</span><h2>HDR and Dolby Vision safeguards</h2><p>2D SDR supports native, 4K and 8K paired renders. Profile peaks are nominal signal levels. MVC applies optional HDR during 3D assembly after any Topaz enhancement. HDR/Dolby Vision sources are not automatically enhanced or converted to a new Dolby Vision master. The existing original is preserved. New renders automatically combine both views by default. Check playback on your projector.</p></article>
       </section>
-      <footer class="footer">Cinema Mastering Studio 1.8.1 · Localhost only · Original movies are never deleted or overwritten</footer>
+      <footer class="footer">Cinema Mastering Studio 1.9.0 · Localhost only · Original movies are never deleted or overwritten</footer>
     </main>
   </div>
 <dialog id="catalog"><div class="eyebrow">LIBRARY PUBLICATION</div><h2 id="catHeading">Movie metadata</h2>
@@ -196,7 +196,7 @@
 <div class="strip"><button id="resetDraft" class="btn btn-outline">Reset draft</button><button id="savePlan" class="btn btn-outline">Save draft</button><button id="queuePlan" class="btn btn-primary">Queue editions</button></div>
 <div class="operations" role="status"></div><div id="planNote" role="status"></div>
 </dialog>
-  <script defer src="/app.js?v=181"></script>
+  <script defer src="/app.js?v=190"></script>
 <dialog id="labDialog"><div class="eyebrow">PROJECTOR CHECK</div><h2>Stereo lab</h2>
 <p>Four seconds of silent SDR. Raster tests use x265 and need matching Windows timings. They cannot send HDMI 3D signalling. Loop the clip at its exact rate. Check one lens at a time for the matching eye label, clean Greek text and fine lines. Sequential support is experimental. Stop if flickering is uncomfortable.</p>
 <select class="field" id="labForm"><option value="half">Half SBS</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full">Full SBS [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option><option value="titan">Titan SBS · plain 16:9</option><option value="plain_tb">Plain TB · 16:9</option><option value="fp1080">Raster 1080p · 1920 × 2205 [Experimental]</option><option value="fp4k">Raster 4K · 3840 × 4410 [Experimental]</option></select>
@@ -210,11 +210,12 @@
 <dialog id="rerunDialog" aria-labelledby="rerunHeading">
 <div class="eyebrow">PICTURE MASTER</div><h2 id="rerunHeading">Restore &amp; Upscale</h2>
 <p id="rerunSource"></p><p id="reuseNote" class="microcopy"></p>
+<div class="sourceReview" id="reviewAdvice"><strong id="sourceAssessment"></strong><p class="microcopy" id="scaleAdvice"></p><button type="button" class="btn btn-outline" id="applyAdvice">Apply suggestion</button></div>
 <fieldset id="sourceSettings"><legend>1 · Restore &amp; Upscale</legend><div class="recipeGrid">
 <label>Engine / model<select class="field" id="recipeModel"><option value="Conventional">FFmpeg · Lanczos</option><option value="Proteus">Topaz · Proteus</option><option value="Iris">Topaz · Iris</option><option value="Starlight">Topaz · Starlight</option><option value="Other Topaz">Other Topaz</option></select></label><label>Output<select class="field" id="rerunSize" autocomplete="off"><option value="4k" selected>4K · 3840 × 2160</option><option value="8k">8K · 7680 × 4320</option><option id="rerunNative" value="native">Native resolution</option></select></label>
 <label>Cadence<select class="field" id="rerunCadence"><option value="auto">Auto</option><option value="progressive">Progressive</option><option value="ivtc">Inverse telecine</option><option value="deinterlace">Deinterlace</option></select></label>
-<label>Restoration preset<select class="field" id="recipePreset"><option value="Faithful">Faithful</option><option value="Modern Blu-ray">Modern Blu-ray</option><option value="CGI animation">CGI animation</option><option value="Hand-drawn animation">Hand-drawn animation</option><option value="Film restoration">Film restoration</option><option value="DVD">DVD</option><option value="Compressed">Compressed</option><option value="Custom">Custom</option></select></label><label>Deblocking<select class="field" id="recipeblock"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>Noise / grain reduction<select class="field" id="recipenoise"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>Debanding<select class="field" id="recipeband"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>Detail enhancement<select class="field" id="recipedetail"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label></div>
-<p class="muted" id="modelHint"></p>
+<label>Restoration preset<select class="field" id="recipePreset"><option>Heavily compressed SD</option><option>UHD</option><option value="Faithful">Faithful</option><option value="Modern Blu-ray">Modern Blu-ray</option><option value="CGI animation">CGI animation</option><option value="Hand-drawn animation">Hand-drawn animation</option><option value="Film restoration">Film restoration</option><option value="DVD">DVD</option><option value="Compressed">Compressed</option><option value="Custom">Custom</option></select></label><label>Deblocking<select class="field" id="recipeblock"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>Noise / grain reduction<select class="field" id="recipenoise"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>De-ringing · edge smoothing<select class="field" id="recipedering"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>Debanding<select class="field" id="recipeband"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>Detail enhancement<select class="field" id="recipedetail"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label></div>
+<label id="twoRow"><input type="checkbox" id="twoPass"> Two-pass upscale · 1080p then target size</label><p class="muted" id="modelHint"></p>
 </fieldset><fieldset><legend>Run range</legend><label><input type="checkbox" id="recipeRetain"> Keep FFV1 checkpoints for independent reruns</label>
 <p class="muted">Intermediate FFV1 files can need terabytes even with retention off. Stopping early always saves that stage. Try a short clip first.</p>
 <label><input type="checkbox" id="rerunSample"> Test clip only</label>
@@ -222,7 +223,14 @@
 <label>Duration (seconds)<input class="field" type="number" id="rerunLength" required min="1" max="3600"></label><label>End (seconds)<input class="field" type="number" id="rerunEnd" required min="1"></label></div>
 </fieldset>
 <fieldset id="finishSettings"><legend>2 · Finishing</legend><label><input id="stageTopaz" type="checkbox"> Manual Topaz enhancement at the same size before fine adjustments</label><div class="recipeGrid"><label>Sharpening<select class="field" id="recipesharp"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>Add fine grain<select class="field" id="recipegrain"><option value="0">Off</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option></select></label><label>Contrast<select class="field" id="recipecontrast"><option value="-3">-3</option><option value="-2">-2</option><option value="-1">-1</option><option value="0">Neutral</option><option value="1">+1</option><option value="2">+2</option><option value="3">+3</option></select></label><label>Saturation<select class="field" id="recipesaturation"><option value="-3">-3</option><option value="-2">-2</option><option value="-1">-1</option><option value="0">Neutral</option><option value="1">+1</option><option value="2">+2</option><option value="3">+3</option></select></label></div><p class="muted">These adjustments run after scaling and before HDR. Added grain is synthetic.</p></fieldset>
-<fieldset id="hdrSettings"><legend>3 · HDR processing</legend><p>Leave off to keep SDR. Artificial HDR creates a separate creative grade. Select display tone mapping under Playback profiles.</p><div class="recipeGrid"><label><input type="checkbox" id="rerunHDR"> Experimental SDR → HDR</label>
+<fieldset id="compareBox"><legend>Compare before rendering</legend>
+<div class="recipeGrid"><label>Source time (seconds)<input class="field" type="number" id="frameTime" min="0" step="0.1" value="0"></label><label>Compare original with<select id="frameOutput" class="field"></select></label></div>
+<button class="btn btn-outline" type="button" id="compareFrame">Compare frame</button>
+<p class="microcopy" id="frameNote" role="status"></p>
+<div id="wipePanel" hidden><div class="wipe"><img id="frameBefore" alt="Original scaled for comparison"><img id="frameAfter" alt="Restored frame"></div>
+<label>Restored on left · original on right<input type="range" min="0" max="100" value="50" id="frameWipe"></label></div>
+</fieldset>
+<fieldset id="hdrSettings"><legend>3 · HDR processing</legend><p>Artificial HDR creates a separate creative grade. Select display tone mapping under Playback profiles.</p><div class="recipeGrid"><label id="singleGrade"><input type="checkbox" id="rerunHDR"> Experimental SDR → HDR</label><label id="gradeRow">2D editions<select id="stageGrade" class="field"><option value="sdr">SDR only</option><option value="hdr">HDR only · experimental</option><option value="both">SDR + HDR</option></select></label>
 <label>HDR profile<select class="field" id="rerunProfile" disabled><option value="conservative">Conservative · 250 nits</option><option value="balanced">Balanced · 400 nits</option><option value="aggressive">Aggressive · 600 nits</option></select></label>
 </div></fieldset>
 <fieldset id="motionSettings"><legend>4 · Motion processing</legend><div class="recipeGrid">
@@ -239,7 +247,7 @@
 <div class="bulk-actions"><button type="button" class="btn btn-subtle" data-close>Cancel</button><button type="button" class="btn btn-primary" id="rerunSubmit">Queue new render</button></div></dialog>
 <dialog id="sbsDialog" ><div class="eyebrow">STEREO OUTPUT</div><h2>Create 3D MKV</h2>
 <p id="sbsSource"></p>
-<label>3D layout · v1.8.1<select id="sbsForm" class="field"><option value="half">Half SBS</option><option value="full">Full SBS [Experimental]</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option><option value="titan">Titan SBS · plain 16:9</option><option value="plain_tb">Plain TB · 16:9</option><option value="fp1080">Raster 1080p · 1920 × 2205 [Experimental]</option><option value="fp4k">Raster 4K · 3840 × 4410 [Experimental]</option></select></label>
+<label>3D layout · v1.9.0<select id="sbsForm" class="field"><option value="half">Half SBS</option><option value="full">Full SBS [Experimental]</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option><option value="titan">Titan SBS · plain 16:9</option><option value="plain_tb">Plain TB · 16:9</option><option value="fp1080">Raster 1080p · 1920 × 2205 [Experimental]</option><option value="fp4k">Raster 4K · 3840 × 4410 [Experimental]</option></select></label>
 <label><input id="clipOn" type="checkbox"> Test clip only</label>
 <fieldset hidden id="clipBox"><legend>Time in seconds from movie start</legend>
 <div style="display:flex;gap:10px;flex-wrap:wrap">

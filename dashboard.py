@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import output_history
 import restoration
+import source_review
 import contextlib
 from datetime import datetime, timezone
 import math
@@ -84,7 +85,7 @@ def compact_job(job:dict,root:Path|None=None)->dict:
             'mode':job.get('mode','topaz' if job.get('kind')=='topaz_post' else 'unknown'),
             'status':job.get('status','unknown'),'encoder':job.get('encoder',''),
             'resolution':job.get('resolution',''),'hdr_experiment':bool(job.get('hdr_experiment') or job.get('hdr')),
-            'hdr_profile':job.get('hdr_profile','conservative'),'extra_audio':bool(job.get('audio_edition')),'revision':job.get('revision',''),'sample_at':job.get('sample_at',0),'sample':job.get('sample',0), 'created_utc':job.get('created_utc'),
+            'hdr_only':job.get('hdr_only',False),'hdr_profile':job.get('hdr_profile','conservative'),'extra_audio':bool(job.get('audio_edition')),'revision':job.get('revision',''),'sample_at':job.get('sample_at',0),'sample':job.get('sample',0), 'created_utc':job.get('created_utc'),
             'updated_utc':job.get('updated_utc'),
             'topaz_completed':bool(job.get('topaz_completed')),
             'mvc_detected':bool(info.get('mvc_detected')),
@@ -136,7 +137,7 @@ def classify_output(p:Path,j:dict)->dict:
     hdr=matching.get('is_hdr',hdr)
     topaz=(j.get('topaz_completed') or generated_post or j.get('mode')=='topaz') and j.get('status')=='completed'
     dv=bool(matching.get('is_dv') or (passthrough and source_info.get('dolby_vision_detected')))
-    return {'subtitle_count':matching.get('subtitle_tracks'),'languages':matching.get('languages',[]),'embedded_greek':bool(any(code in cinema.GREEK for code in matching.get('languages',[])) or j.get('kind')=='subtitle_remux' or (j.get('greek_status')=='external' and matching.get('subtitle_tracks') and not j.get('sample'))),'playback':post2d or matching.get('playback',False),'audio_count':matching.get('audio_tracks'),'revision':j.get('revision',''),'sample':j.get('sample',0),'sample_at':j.get('sample_at',0),'name':p.name,'path':str(p),'bytes':p.stat().st_size,'size_gb':round(p.stat().st_size/1024**3,2),
+    return {'width':matching.get('width'),'height':matching.get('height'),'subtitle_count':matching.get('subtitle_tracks'),'languages':matching.get('languages',[]),'embedded_greek':bool(any(code in cinema.GREEK for code in matching.get('languages',[])) or j.get('kind')=='subtitle_remux' or (j.get('greek_status')=='external' and matching.get('subtitle_tracks') and not j.get('sample'))),'playback':post2d or matching.get('playback',False),'audio_count':matching.get('audio_tracks'),'revision':j.get('revision',''),'sample':j.get('sample',0),'sample_at':j.get('sample_at',0),'name':p.name,'path':str(p),'bytes':p.stat().st_size,'size_gb':round(p.stat().st_size/1024**3,2),
             'is_8k':has_8k,'stereo':matching.get('stereo'),'swap':matching.get('swap',j.get('options',{}).get('swap')),'hdrOrigin':matching.get('hdrOrigin'),'added_audio':matching.get('added_audio'),'is_4k':has_4k,'is_hdr':hdr,'hdr_kind':('SDR→HDR experiment' if hdr and j.get('hdr_experiment') else
                                                 'Original HDR preserved' if passthrough and hdr else
                                                 'Topaz HDR experiment' if generated_post and hdr else None),
@@ -189,7 +190,7 @@ def source_summary(src:Path,meta:dict|None,scanning:bool=False,scratch=None)->di
     srcm=meta or {}
     return {'id':uid(src),'title':src.stem,'folder':str(src.parent),'path':str(src),
             'ext':src.suffix.lower(),'size_gb':round(src.stat().st_size/1024**3,2),
-            'meta':srcm,'meta_pending':not bool(meta),'jobs':jobs,'outputs':outputs,'history':history,
+            'assessment':source_review.assess(srcm),'meta':srcm,'meta_pending':not bool(meta),'jobs':jobs,'outputs':outputs,'history':history,
             'processed':processed,'playable':playable,'topaz_done':topaz_done,'awaiting_topaz':awaiting_topaz,
             'awaiting_greek':awaiting_greek,'has_jobs_in_progress':running_external,
             'is_8k':any(o.get('is_8k') and o['verified'] for o in outputs),
@@ -445,7 +446,7 @@ def stage_flow(movie:dict,job:dict|None=None)->list[dict]:
         elif status=='await_greek':states=['done','done','waiting','pending','skipped','pending','pending']
         else:states=['done','done','done','active','pending' if job['mode']=='topaz' else 'skipped','pending','pending']
         if job.get('hdr_experiment'):
-            stages.insert(4,('hdr','SDR + HDR pair','FFmpeg / zscale'))
+            stages.insert(4,('hdr','HDR only' if job.get('hdr_only') else 'SDR + HDR pair','FFmpeg / zscale'))
             states.insert(4,'done' if status in ('completed','mux_pair') else 'active' if status=='encoding_pair' else 'pending')
             if status=='mux_pair':states[3]='done';states[6]='active'
             if job.get('sample'):states[6]='skipped'
@@ -704,7 +705,8 @@ class Dashboard:
         if profile not in cinema.HDR_PEAKS:raise ValueError('Invalid HDR profile')
         if hdr and mode=='passthrough':raise ValueError('HDR experiment requires free mode')
         if mode=='passthrough':resolution='native'
-        return {'recipe':recipe,'extra_audio':bool(opt.get('extra_audio',False)),'mode':mode,'resolution':resolution,'encoder':enc,'cadence':cadence,
+        if recipe and recipe.get('both') and not hdr:raise ValueError('Enable HDR expansion for paired outputs.')
+        return {'recipe':recipe,'hdr_only':hdr and not recipe and opt.get('hdr_only') is True,'extra_audio':bool(opt.get('extra_audio',False)),'mode':mode,'resolution':resolution,'encoder':enc,'cadence':cadence,
                 'scope':scope,'hdr_profile':profile,'sample':sample,'sample_at':at,'hdr_experiment':hdr,
                 'skip_greek':bool(opt.get('skip_greek',True))}
 
@@ -798,6 +800,10 @@ class Dashboard:
                     if options.get('recipe'):
                         if m.get('source_hdr') or m.get('is_dv'):raise ValueError('Use remux for HDR/DV originals.')
                         if m.get('meta',{}).get('stereo') in ('SBS 3D','Top/bottom 3D'):raise ValueError('Use the original MVC file for restoration.')
+                        recipe=options['recipe']
+                        if recipe.get('both') and m.get('source_3d'):raise ValueError('Choose one grade per 3D branch.')
+                        if recipe.get('two_pass') and (m.get('source_3d') or options['resolution'] not in ('4k','8k')):
+                            raise ValueError('Two-pass scaling is for low-resolution 2D sources going to 4K or 8K.')
                         parent=options['recipe']['reuse']
                         if parent and not any(j['id']==parent and (j.get('retained') or j.get('checkpoints')) for j in m['jobs']):raise ValueError('Retained master unavailable.')
                     if options.get('extra_audio') and not any(o.get('added_audio') and o.get('verified') and not o.get('stereo') for o in m['outputs']):
@@ -889,6 +895,7 @@ class Dashboard:
             cmd+=['--subtitle-manager']
             if o.get('audio_edition'):cmd+=['--audio-edition',o['audio_edition']]
             if o['skip_greek']:cmd+=['--skip-greek']
+            if o.get('hdr_only'):cmd+=['--hdr-only']
             if o['hdr_experiment']:
                 cmd+=['--hdr-experiment','--hdr-profile',o.get('hdr_profile','conservative')]
                 if not o['sample']:cmd+=['--allow-full-hdr-experiment']
@@ -1097,7 +1104,7 @@ def log_level(line:str)->str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version='CinemaMasteringStudio/1.8.1'
+    server_version='CinemaMasteringStudio/1.9.0'
     def log_message(self,fmt,*args):
         # Avoid noisy request access logs; errors still appear.
         if self.path.startswith('/api/'):return
@@ -1204,6 +1211,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Length',str(len(result)));self.end_headers();self.wfile.write(result);return
                 return self.respond(result)
             if not catalogue.granted(token):return self.respond({'error':'Parent PIN required'},403)
+            if url=='/api/source-review':return self.respond(source_review.preview(self.app.cfg,self.app.movie(data['id']),data))
             if url=='/api/output-history':return self.respond(output_history.change(self.app,data))
             if url=='/api/catalogue':return self.respond(catalogue.admin(self.app,data))
             if url=='/api/projects':self.respond(projects.save(self.app,data));return
@@ -1292,8 +1300,8 @@ def main():
     with exclusive_gui_lock():
         html=(ASSET_DIR/'index.html').read_text(encoding='utf8')
         js=(ASSET_DIR/'app.js').read_text(encoding='utf8')
-        if 'data-version="1.8.1"' not in html or 'class="fork"' not in js or 'filmGraph' not in js or '.graph122' not in (ASSET_DIR/'styles.css').read_text(encoding='utf8'):
-            raise SystemExit('Mixed dashboard files. Extract v1.8.1 into a new folder.')
+        if 'data-version="1.9.0"' not in html or 'class="fork"' not in js or 'filmGraph' not in js or '.graph122' not in (ASSET_DIR/'styles.css').read_text(encoding='utf8'):
+            raise SystemExit('Mixed dashboard files. Extract v1.9.0 into a new folder.')
         from lifecycle import ManagedServer
         class Server(ManagedServer,ThreadingHTTPServer):daemon_threads=True
         try:server=Server(('127.0.0.1',a.port),Handler)
@@ -1301,7 +1309,7 @@ def main():
         app=Dashboard()
         server.app=app
         link=f'http://127.0.0.1:{server.server_port}'
-        print('Cinema Mastering Studio v1.8.1 running: '+link,flush=True)
+        print('Cinema Mastering Studio v1.9.0 running: '+link,flush=True)
         print('LOCAL ONLY. Existing command-line jobs are not interrupted.',flush=True)
         if not a.no_browser:threading.Timer(0.6,lambda:webbrowser.open(link)).start()
         try:

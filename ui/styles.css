@@ -161,3 +161,10 @@ button.step122{cursor:pointer}button.step122:hover,button.step122:focus-visible{
 #catalog [hidden]{display:none!important}
 #routePlayers .field{display:block;width:100%;margin-top:6px}
 #routePreview .flowline{padding:7px 0;border-bottom:1px solid #354559}
+
+.sourceReview{padding:14px 16px;border-radius:10px;background:#192f42;color:#cae9ff;border:1px solid #39607b}
+#compareBox .wipe{position:relative;aspect-ratio:16/9;margin:12px 0;background:#000}
+.wipe img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#frameWipe{width:100%;accent-color:#78d7bf}
+#frameNote{overflow-wrap:anywhere}
+#rerunDialog [hidden]{display:none!important}

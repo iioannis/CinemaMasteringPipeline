@@ -15,6 +15,9 @@ def validate(raw,r):
         if r[k] not in options:raise ValueError('Invalid '+k)
     if ORDER.index(r['start'])>ORDER.index(r['stop']) or bool(r['reuse'])!=(r['start']!='restore'):
         raise ValueError('Choose an available input and a later end stage.')
+    r['both']=raw.get('both') is True
+    if r['both'] and (r['stop']!='encode' or ORDER.index(r['start'])>2):
+        raise ValueError('For two editions start at HDR or earlier and finish at Create MKV.')
     r['topaz_finish']=raw.get('topaz_finish') is True
     r.update(staged=True,retain=raw.get('retain') is True,swap=raw.get('swap') is True)
     return r
@@ -25,8 +28,8 @@ def restore_input(src,job):
     prior=old['recipe']
     if old['status']!='completed' or old['source_analysis']['source']!=cm.file_descriptor(src):
         raise ValueError('Source changed or incomplete branch.')
-    locked=rt.PRE+('model','preset')+(rt.POST+('topaz_finish',) if idx>1 else ())+ (('rate','method') if idx>3 else ())
-    if any(prior.get(k)!=r[k] for k in locked) or any(job.get(k)!=old.get(k) for k in
+    locked=rt.PRE+('model','preset','dering','two_pass')+(rt.POST+('topaz_finish',) if idx>1 else ())+ (('rate','method') if idx>3 else ())
+    if any(prior.get(k,0 if k in ("dering","two_pass") else None)!=r[k] for k in locked) or any(job.get(k)!=old.get(k) for k in
             ('resolution','mode','cadence')+(('hdr_experiment','hdr_profile') if idx>2 else ())):
         raise ValueError('Upstream settings changed. Restart at the changed stage.')
     delta=job['sample_at']-old['sample_at']
@@ -75,6 +78,8 @@ def run(c,src,info,paths,job,files,greek=None):
         if stereo:cm.stereo_qc(c,*result,0)
         return result
     hdr=bool(job['hdr_experiment'])
+    both=r.get('both',False)
+    if both and (not hdr or stereo):raise ValueError('Dual output requires 2D HDR expansion.')
     handoff=job.get('finish_handoff')
     if handoff:
         begin=1
@@ -109,10 +114,12 @@ def run(c,src,info,paths,job,files,greek=None):
             files=render(key,files,rt.finishing(r))
         if key=='hdr' and hdr:
             colour=info if not stereo else dict(kind='sdr_2d',colour={'matrix':'bt709','primaries':'bt709','transfer':'bt709'})
+            if both:sdr=list(files)
             files=render(key,files,cm.pq_filter(colour,job['hdr_profile']),True)
         if key=='motion' and r['rate']!='source':
             rate=Fraction(r['rate'])
             if rate!=cm.fps_fraction(cm.video_track(cm.probe(c,files[0]))):
+                if both:sdr=render('motion-sdr',sdr,'',False,rate=rate)
                 files=render(key,files,'',hdr,rate=rate)
         if r['retain'] or end==pos:
             prev=cache.get(ORDER[pos-1]) if pos else None
@@ -135,6 +142,11 @@ def run(c,src,info,paths,job,files,greek=None):
     if cm.encoder_backend(c,job)=='nvenc':
         v=cm.video_track(cm.probe(c,files[0]));cm.nvenc_preflight(c,hdr=hdr,size=(v['width'],v['height']))
     out=render('encode',files,'',hdr,encode=True)[0]
+    if both:
+        matrix,primaries,trc,rng=cm.colour_2d(info)
+        tags=f'setparams=range={rng}:color_primaries={primaries}:color_trc={trc}:colorspace={matrix}'
+        plain=render('encode-sdr',sdr,tags,encode=True)[0]
+        return cm.publish_grades(c,info,src,paths,job,greek,[plain,out],True)
     if job['sample']:
         mux=work/'clip-audio.mkv';cm.control.partial(mux)
         cm.run_cmd([cm.tool(c,'ffmpeg'),'-nostdin','-v','warning','-y','-i',out,

@@ -427,7 +427,7 @@
       sample_at=time.split(':').reduce((n,x)=>60*n+Number(x),0);
     }
     return {scope,sample,sample_at,extra_audio:$('extraAudio').checked,mode:scope==='full'?$('mode').value:'free',resolution:$('resolution').value,encoder:$('encoder').value,
-      cadence:$('cadence').value,hdr_profile:$('hdrProfile').value,hdr_experiment:$('hdrExperiment').checked,skip_greek:scope!=='full'||$('skipGreek').checked};
+      cadence:$('cadence').value,hdr_only:$('gradeChoice').value==='hdr',hdr_profile:$('hdrProfile').value,hdr_experiment:$('hdrExperiment').checked,skip_greek:scope!=='full'||$('skipGreek').checked};
   }
   function updateScope(){
     const scope=$('scope').value, full=scope==='full';
@@ -531,7 +531,16 @@
     }
   });
   $('rescanBtn').onclick=async()=>{try{await api('/api/rescan',{});notice('Rescanning movie files and metadata.');}catch(e){notice(e.message,'error');}};
-  $('hdrExperiment').onchange=()=>{$('hdrProfile').disabled=!$('hdrExperiment').checked;};
+  $('gradeChoice').onchange=()=>{
+    $('hdrExperiment').checked=$('gradeChoice').value!=='sdr';
+    $('hdrProfile').disabled=!$('hdrExperiment').checked;
+  };
+  $('hdrExperiment').onchange=()=>{
+    $('gradeChoice').disabled=$('hdrExperiment').disabled;
+    if(!$('hdrExperiment').checked)$('gradeChoice').value='sdr';
+    else if($('gradeChoice').value==='sdr')$('gradeChoice').value='hdr';
+    $('gradeChoice').onchange();
+  };
   $('mode').onchange=()=>{
     const pass=$('mode').value==='passthrough';
     if(pass){$('resolution').value='native';$('hdrExperiment').checked=false;}
@@ -551,7 +560,7 @@
   $('clearSelection').onclick=()=>{selected.clear();renderLibrary();};
   function confirmRender(opts){
     if(opts.resolution==='8k'&&!opts.sample&&!window.confirm('8K has four times as many pixels as 4K. Full renders can take substantially more disk space and time. Continue?'))return false;
-    if(opts.hdr_experiment && opts.sample===0 && !window.confirm(opts.recipe?.staged?'Render this branch in HDR only? Choose a separate SDR branch for Titan 3D.':'This requests FULL-FILM experimental SDR→HDR conversion. 2D renders both SDR and HDR and requires extra disk space. MVC renders separate SDR and HDR playback versions with automatic packaging. Allow several hours. Proceed?'))return false;
+    if(opts.hdr_experiment && opts.sample===0 && !window.confirm(opts.recipe?.both?'Create both SDR and experimental HDR from the same restoration?':opts.hdr_only?'Create HDR only for 2D? MVC also produces SDR.':opts.recipe?.staged?'Render this branch in HDR only?':'This requests FULL-FILM experimental SDR→HDR conversion. 2D renders both SDR and HDR and requires extra disk space. MVC renders separate SDR and HDR playback versions with automatic packaging. Allow several hours. Proceed?'))return false;
     return true;
   }
   $('runSelected').onclick=async()=>{
@@ -586,7 +595,7 @@
     sample:'Length of each preview in seconds, from 1 to 3600.',
     sampleAt:'Start position from the beginning in HH:MM:SS. For example, 00:10:30 starts at ten minutes and thirty seconds.',
     hdrProfile:'Optional SDR expansion. For native SDR, leave the experiment off.',
-    hdrExperiment:'Experimental inverse tone mapping. 2D creates SDR and HDR files. MVC retains SDR eyes and applies optional HDR during final packaging.',
+    gradeChoice:'Choose SDR only, HDR only, or both for conventional 2D. MVC keeps SDR eyes and adds HDR at packaging.',
     skipGreek:'Continue without pausing for a translation. Existing embedded or external Greek subtitles are still detected.',
     jobPicker:'Select the exact run to inspect or update. A Greek remux is listed as a separate job.',
     verbosity:'Filter displayed log lines. The log files are unchanged.',autoScroll:'Keep the newest log entry in view.',
@@ -782,7 +791,7 @@
       if(!r)return title;
       const adjustments=['sharp','grain','contrast','saturation'].filter(k=>r[k]).map(k=>k+' '+r[k]).join(', ')||'Neutral';
       if(r.staged)return chain(title,picture(j,'finish','Finishing',r.topaz_finish?'Topaz · '+adjustments:adjustments,!r.topaz_finish&&adjustments==='Neutral'),
-        picture(j,'hdr','HDR processing',j.hdr_experiment?j.hdr_profile:'SDR',!j.hdr_experiment),
+        picture(j,'hdr','HDR processing',r.both&&colour==='SDR'?'SDR':j.hdr_experiment?j.hdr_profile:'SDR',!j.hdr_experiment||r.both&&colour==='SDR'),
         picture(j,'motion','Motion processing',r.rate==='source'?'Original timing':r.rate+' fps · '+r.method,r.rate==='source'));
       const finish=box('Finishing',adjustments,completed(j),j.retained?'finish':'job',j.id,j.retained?'Reuse '+j.master_gib+' GiB of restored video. No new upscale.':'No retained master. Run Restore & Upscale with retention to enable finishing reruns.');
       return chain(title,finish);
@@ -904,7 +913,9 @@
       const canRender=j&&!m.source_hdr&&!m.is_dv&&['4K','8K','1080P'].includes(size)&&j.resolution!=='native';
       const status=completed(selectedVersion(versions,o.path));
       const enhanced=j?.kind==='topaz_post'||j?.topaz_completed||j?.mode==='topaz';
-      const create=j?.recipe?.staged&&!k?picture(j,'encode','Create 2D MKV',j.encoder):k?box('Create 3D MKV',layoutName(k),status,canRender?'replan':'job',o.job_id):box('Create MKV',enhanced?'Enhanced 2D':j?.branch||'Original size',status,'job',o.job_id);
+      const dims=o.width&&o.height?o.width+' × '+o.height:size==='NATIVE'?'Native':size==='Original'?'Size unknown':size;
+      const description=[dims,o.is_dv?'DV':o.is_hdr?'HDR':'SDR'].join(' · ');
+      const create=j?.recipe?.staged&&!k?picture(j,'encode','Create 2D MKV',description):k?box('Create 3D MKV',layoutName(k),status,canRender?'replan':'job',o.job_id):box('Create MKV',[enhanced?'Enhanced 2D':j?.branch,description].filter(Boolean).join(' · '),status,'job',o.job_id);
       const ai=!o.missing&&!k&&!o.is_hdr&&!o.sample&&!j?.mvc_detected&&!j?.has_pair&&!m.source_3d?optionalAI(j,false):'';
       const paths=[result(versions,create,o.path)];
       const children=posts.get(o)||[];
@@ -982,8 +993,8 @@
     $('motionSettings').disabled=idx>3;
     $('stageStop').value='encode';
     for(const option of $('stageStop').options||[])option.disabled=order.indexOf(option.value)<idx;
-    const presets={'Faithful': [0, 0, 0, 0], 'Modern Blu-ray': [0, 1, 0, 0], 'CGI animation': [0, 1, 1, 1], 'Hand-drawn animation': [1, 1, 0, 0], 'Film restoration': [0, 1, 0, 0], 'DVD': [2, 2, 1, 1], 'Compressed': [3, 3, 2, 1], 'Custom': [0, 0, 0, 0]};
-    const pre=['block','noise','band','detail'],post=['sharp','grain','contrast','saturation'];
+    const presets={'Heavily compressed SD':[3,2,1,0,2],'UHD':[0,0,0,0,0],'Faithful': [0, 0, 0, 0], 'Modern Blu-ray': [0, 1, 0, 0], 'CGI animation': [0, 1, 1, 1], 'Hand-drawn animation': [1, 1, 0, 0], 'Film restoration': [0, 1, 0, 0], 'DVD': [2, 2, 1, 1], 'Compressed': [3, 3, 2, 1], 'Custom': [0, 0, 0, 0]};
+    const pre=['block','noise','band','detail','dering'],post=['sharp','grain','contrast','saturation'];
     const r=j.recipe||{},model=$('recipeModel'),preset=$('recipePreset');
     const value=k=>$('recipe'+k);
     $('rerunHeading').textContent=['Restore & Upscale','Finishing','HDR processing','Motion processing','Create MKV'][idx];
@@ -993,7 +1004,7 @@
     preset.value=r.preset||'Faithful';
     $('recipeRetain').checked=r.retain??!!j.sample;
     for(const k of [...pre,...post])value(k).value=String(r[k]||0);
-    preset.onchange=()=>{if(preset.value!=='Custom')pre.forEach((k,i)=>value(k).value=String(presets[preset.value][i]))};
+    preset.onchange=()=>{if(preset.value!=='Custom')pre.forEach((k,i)=>value(k).value=String(presets[preset.value][i]||0))};
     for(const k of pre)value(k).onchange=()=>{preset.value='Custom'};
 
     const dialog=$('rerunDialog'),stereo=!!(j.has_pair||m.source_3d);
@@ -1009,16 +1020,35 @@
     $('rerunSize').value=j.eye_width===7680||j.resolution==='8k'?'8k':j.resolution==='native'&&!stereo?'native':'4k';
     $('rerunNative').disabled=stereo;
     $('rerunEncoder').value=['nvenc','x265'].includes(j.encoder)?j.encoder:$('encoder').value;
+    $('singleGrade').hidden=!stereo;
+    $('gradeRow').hidden=stereo;
+    $('stageGrade').value=!j.hdr_experiment?'sdr':r.both&&idx<=2?'both':'hdr';
+    $('stageGrade').onchange=()=>{$('rerunHDR').checked=$('stageGrade').value!=='sdr';$('rerunHDR').onchange()};
     $('rerunHDR').checked=!!j.hdr_experiment;
     $('rerunProfile').value=j.hdr_profile||'conservative';
     $('rerunHDR').onchange=()=>{$('rerunProfile').disabled=!$('rerunHDR').checked};
     $('rerunHDR').onchange();
     $('rerunCadence').value=j.cadence||'auto';
     $('rerunCadence').disabled=stereo;
+    const advice=m.assessment||{};
+    $('reviewAdvice').hidden=stereo||!!reuse||!advice.preset;
+    $('sourceAssessment').textContent=advice.width+' × '+advice.height+' · Suggested preset · '+advice.preset;
+    $('applyAdvice').onclick=()=>{preset.value=advice.preset;preset.onchange()};
+    const advise=()=>{
+      const target=$('rerunSize').value;
+      const width=target==='8k'?7680:target==='4k'?3840:advice.width;
+      const ratio=width/advice.width;
+      $('scaleAdvice').textContent=(ratio>1?'Up to '+ratio.toFixed(1)+'× horizontal enlargement. ':'')+'Based on source dimensions. Compare faces and edges before choosing cleanup strength.';
+      $('twoRow').hidden=stereo||!advice.low||!['4k','8k'].includes(target);
+      if($('twoRow').hidden&&!reuse)$('twoPass').checked=false;
+    };
+    $('twoPass').checked=!!r.two_pass;
+    $('rerunSize').onchange=advise;
     model.onchange=()=>{
       const ai=model.value!=='Conventional';
       $('rerunNative').disabled=stereo||ai;
       if(ai&&$('rerunSize').value==='native')$('rerunSize').value='4k';
+      advise();
       $('modelHint').textContent=ai?'Manual Topaz handoff. Choose this model in Topaz, match the requested size and frame count, export FFV1, then Resume. Start with Faithful to avoid duplicate cleanup.':'Cleanup is applied before Lanczos scaling. Faithful leaves grain and detail untouched.';
       $('rerunSubmit').textContent=reuse?'Queue from '+from:ai?'Prepare Topaz handoff':'Queue new render';
     };
@@ -1042,13 +1072,41 @@
       $('hdrSettings').disabled=idx>2||end<2;
       $('motionSettings').disabled=idx>3||end<3;
       $('encodeSettings').disabled=end<4;
+      const both=$('stageGrade').options?.[2];
+      if(both)both.disabled=end<4||idx>2;
+      if(!stereo&&end<4&&$('stageGrade').value==='both'){$('stageGrade').value='hdr';$('stageGrade').onchange()}
     };
     $('stageStop').onchange=updateStop;updateStop();
+    const readPicture=()=>{
+      const settings={model:model.value,preset:preset.value,two_pass:$('twoPass').checked,topaz_finish:$('stageTopaz').checked};
+      for(const k of [...pre,...post])settings[k]=Number(value(k).value);
+      return settings;
+    };
+    $('compareBox').hidden=stereo||!!reuse;
+    $('frameTime').value=j.sample_at||0;
+    $('frameNote').textContent='Compare a scene with visible texture. This preview excludes HDR and motion changes.';
+    $('wipePanel').hidden=true;
+    $('frameOutput').innerHTML='<option value="">Current settings</option>'+(m.outputs||[]).filter(o=>o.verified&&!o.is_hdr&&!o.is_dv&&!o.stereo&&!o.is_stereo_eye).map(o=>'<option value="'+esc(o.name)+'">'+esc(o.name)+'</option>').join('');
+    $('frameWipe').oninput=()=>{$('frameAfter').style.clipPath='inset(0 '+(100-Number($('frameWipe').value))+'% 0 0)'};
+    const compare=$('compareFrame');
+    compare.disabled=false;
+    compare.onclick=async()=>{
+      const current=compare.onclick;
+      compare.disabled=true;$('wipePanel').hidden=true;$('frameNote').textContent='Reading source frames…';
+      try{
+        const data=await api('/api/source-review',{id:m.id,at:Number($('frameTime').value),output:$('frameOutput').value,recipe:readPicture(),resolution:$('rerunSize').value,cadence:$('rerunCadence').value});
+        if(compare.onclick!==current)return;
+        $('frameBefore').src=data.before;$('frameAfter').src=data.after;$('frameWipe').oninput();$('wipePanel').hidden=false;
+        const metrics=Object.entries(data.metrics).map(([k,n])=>k+' '+Number(n).toFixed(2)).join(' · ');
+        $('frameNote').textContent=data.label+(metrics?' · Source measurements over up to 12 frames · '+metrics:'')+'. Inspect visually. Scene detail influences these values.';
+      }catch(err){if(compare.onclick===current)$('frameNote').textContent=err.message}
+      finally{if(compare.onclick===current)compare.disabled=false}
+    };
     const submit=$('rerunSubmit');
     submit.onclick=async()=>{
       const single=$('rerunSample').checked;
       const recipe={topaz_finish:$('stageTopaz').checked,staged:true,start:from,stop:$('stageStop').value,rate:$('stageRate').value,method:$('stageMethod').value,layout:$('stageLayout').value,swap:$('stageSwap').checked,model:model.value,preset:preset.value,retain:$('recipeRetain').checked,reuse:reuse?j.id:''};
-      for(const k of [...pre,...post])recipe[k]=Number(value(k).value);
+      Object.assign(recipe,readPicture(),{both:!stereo&&$('stageGrade').value==='both'&&recipe.stop==='encode'});
       const options={recipe,mode:recipe.model==='Conventional'?'free':'topaz',scope:single?'single':'full',resolution:$('rerunSize').value,
         sample:single?$('rerunLength').valueAsNumber:0,sample_at:single?$('rerunAt').valueAsNumber:0,
         hdr_experiment:order.indexOf(recipe.stop)>=2&&$('rerunHDR').checked,hdr_profile:$('rerunProfile').value,
@@ -1553,10 +1611,10 @@
 
   async function boot(){
     const build=$('build');
-    if(build.dataset.version!=='1.8.1'||!$('movieTree')||$('sbsForm').options.length!==12){
-      alert('Mixed dashboard files. Extract v1.8.1 into a fresh folder.');return;
+    if(build.dataset.version!=='1.9.0'||!$('movieTree')||$('sbsForm').options.length!==12){
+      alert('Mixed dashboard files. Extract v1.9.0 into a fresh folder.');return;
     }
-    build.textContent='v1.8.1 · '+location.port;
+    build.textContent='v1.9.0 · '+location.port;
     try{await api('/api/state')}catch(err){
       if(err.status===403){
         const modal=$('catalog');showCat('Parent access','<input class="field" type="password" id="unlockPin" placeholder="Parent PIN">'+button('unlock','Unlock'));

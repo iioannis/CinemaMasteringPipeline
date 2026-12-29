@@ -12,12 +12,15 @@ const renderTree=eval(s.slice(s.indexOf('  function showUpscale('),s.indexOf('  
  for(const stereo of [true,false]){
  const job={id:'run',kind:'pipeline',mode:'free',status:'completed',has_pair:stereo,encoder:'nvenc',resolution:'4k',sample:stereo?0:60,sample_at:120,hdr_experiment:true,sdr_eyes:true};
  const m={id:stereo?'3D':'2D',title:'Film',jobs:[job],source_3d:stereo};
+ if(!stereo)m.assessment={width:576,height:256,low:true,preset:"Heavily compressed SD"};
  renderTree(m);
  await $('movieTree').onclick({target:{closest:()=>({dataset:{route:'upscale',path:'run'}})}});
  assert($('rerunDialog').open);assert.equal($('rerunSize').value,'4k');assert.equal($('rerunHDR').checked,true);
+ if(!stereo){$("applyAdvice").onclick();$("twoPass").checked=true;$("stageGrade").value="both";$("stageGrade").onchange();assert.equal($("recipedering").value,"2");}
  $('rerunSize').value='8k';await $('rerunSubmit').onclick();
  assert.deepEqual(queued[1],[m.id]);assert.equal(queued[2].resolution,'8k');assert.equal(queued[2].sample,job.sample);
  assert(!$('rerunDialog').open);
+ if(!stereo){assert(queued[2].recipe.two_pass);assert(queued[2].recipe.both);}
  job.recipe={staged:true,stop:'hdr',retain:true,model:'Conventional'};
  await $('movieTree').onclick({target:{closest:()=>({dataset:{route:'picture',path:'run|motion'}})}});
  assert($('hdrSettings').disabled&&$('finishSettings').disabled&&!$('motionSettings').disabled);

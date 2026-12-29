@@ -493,41 +493,58 @@ def paired_2d(c,info,src,paths,job,greek,prepared=None):
     # Keep the source matrix and range through scaling and padding.
     tags=f'setparams=range={rng}:color_primaries={primaries}:color_trc={trc}:colorspace={matrix}'
     graph=f'[0:v:0]{tags},{vf},split=2[sdr][base];[base]{pq_filter(info,profile)}[hdr]'
-    stem=Path(output_name(src,'free',sample,job['resolution'],job['id'].rsplit('-',1)[-1])).stem
+    only=job.get('hdr_only',False)
+    if only:graph=f'[0:v:0]{tags},{vf},{pq_filter(info,profile)}[hdr]'
+    stem=Path(output_name(src,job['mode'],sample,job['resolution'],job['id'].rsplit('-',1)[-1])).stem
     if sample:stem+=f"__at-{int(job['sample_at'])}s"
     labels=['SDR','HDR-PQ-'+profile]
     dests=[paths['output']/f'{stem}__{s}.mkv' for s in labels]
     videos=[paths['work']/f'pair-{i}.mkv' for i in range(2)]
     if any(p.exists() for p in dests):
         raise PipelineError('Paired output already exists. Use a new revision.')
-    if not all(p.exists() for p in videos):
+    if not all(p.exists() for p in videos[int(only):]):
         if backend=='nvenc':nvenc_preflight(c,size=(width,height))
         args=[tool(c,'ffmpeg'),'-hide_banner','-nostdin','-y','-loglevel','warning','-progress','pipe:2']
         if sample and not (prepared and prepared[2]):args+=['-ss',str(job['sample_at']),'-t',str(sample)]
         args+=['-i',str(prepared[0] if prepared else src),'-filter_complex',graph]
         parts=[p.with_suffix('.part.mkv') for p in videos]
         for i,p in enumerate(parts):
+            if only and not i:continue
             control.partial(p)
             args+=['-map','[hdr]' if i else '[sdr]',*hevc_encode_args(c,backend,hdr=bool(i))]
             if not i:
                 args+=['-color_primaries',primaries,'-color_trc',trc,'-colorspace',matrix,
                        '-color_range','pc' if rng=='full' else 'tv']
             args+=[str(p)]
-        set_status(job,paths,'encoding_pair','Rendering SDR and PQ from the same frames')
+        set_status(job,paths,'encoding_pair','Rendering HDR only' if only else 'Rendering SDR and PQ from the same frames')
         run_cmd(args,paths['logs'])
         verify_hdr_eyes(c,[parts[1]])
-        for part,p in zip(parts,videos):part.replace(p)
-    set_status(job,paths,'mux_pair','Checking matched outputs')
+        for part,p in zip(parts[int(only):],videos[int(only):]):part.replace(p)
+    return publish_grades(c,info,src,paths,job,greek,videos)
+
+def publish_grades(c,info,src,paths,job,greek,videos,staged=False):
+    sample=job['sample']
+    trc=colour_2d(info)[2]
+    width,height=SIZES.get(job['resolution'],(info['width'],info['height']))
+    stem=Path(output_name(src,job['mode'],sample,job['resolution'],job['id'].rsplit('-',1)[-1])).stem
+    if sample:stem+=f"__at-{int(job['sample_at'])}s"
+    dests=[paths['output']/f'{stem}__{s}.mkv' for s in ['SDR','HDR-PQ-'+job['hdr_profile']]]
+    set_status(job,paths,'mux_pair','Checking encoded outputs')
     results=[]
     pending=[]
     for i,(video,dest) in enumerate(zip(videos,dests)):
+        if job.get('hdr_only') and not i:continue
         tmp=paths['work']/f'publish-{i}.mkv'
-        if sample:tmp=video
+        if sample and staged:
+            control.partial(tmp)
+            run_cmd([tool(c,'ffmpeg'),'-nostdin','-v','warning','-y','-i',video,'-ss',str(job['sample_at']),'-t',str(sample),'-i',src,
+                     '-map','0:v:0','-map','1:a?','-map_chapters','-1','-c','copy',tmp],paths['logs'])
+        elif sample:tmp=video
         else:
             tmp.unlink(missing_ok=True)
             mux_final(c,src,video,greek,tmp,paths['logs'])
         result=check_output(c,src,tmp,duration=sample or info['duration'] or None,
-            expect_audio=None if sample else info['audio_tracks'],
+            expect_audio=None if sample and not staged else info['audio_tracks'],
             expect_subs=None if sample else info['subtitle_tracks']+int(bool(greek)),
             width=width,height=height)
         v=video_track(probe(c,tmp))
@@ -537,7 +554,7 @@ def paired_2d(c,info,src,paths,job,greek,prepared=None):
         result.update(path=str(dest),is_hdr=bool(i))
         results.append(result)
         pending.append(tmp)
-    if results[0]['fps']!=results[1]['fps'] or abs(float(results[0]['duration'])-float(results[1]['duration']))>0.1:
+    if len(results)==2 and (results[0]['fps']!=results[1]['fps'] or abs(float(results[0]['duration'])-float(results[1]['duration']))>0.1):
         raise PipelineError('SDR and HDR timing mismatch.')
     created=[]
     try:
@@ -601,7 +618,7 @@ def prepare_topaz_2d(c:dict, info:dict, src:Path, paths:dict, job:dict):
     check_output(c,src,fpath,duration=duration if duration>0 else None)
     topaz_settings_template(paths['work'])
     expected=paths['work']/'topaz_out_2d.mkv'
-    size='x'.join(map(str,SIZES[job['resolution']])) if job.get('recipe') else '3840x2160'
+    size='x'.join(map(str,SIZES['1080p' if job.get('recipe',{}).get('two_pass') else job['resolution']])) if job.get('recipe') else '3840x2160'
     rate=fps_fraction(video_track(probe(c,fpath))) if job.get('recipe') else info['fps']
     note=f'Import {fpath} into Topaz GUI. Preserve input FPS ({rate}); export {size} as FFV1 to EXACT path {expected}. Then run resume.\n'
     (paths['work']/'TOPAZ_HANDOFF.txt').write_text(note,encoding='utf-8')
@@ -1124,7 +1141,7 @@ def stereo_process(c:dict, src:Path, info:dict,paths:dict,job:dict,topaz:bool):
         targets=[paths['work']/f'topaz_out_{name}.mkv' for name in ('left','right')]
         job['topaz_input']=[str(p) for p in eye_paths]
         job['topaz_expected']=[str(p) for p in targets]
-        size='x'.join(map(str,SIZES[job['resolution']])) if job.get('recipe') else '3840x2160'
+        size='x'.join(map(str,SIZES['1080p' if job.get('recipe',{}).get('two_pass') else job['resolution']])) if job.get('recipe') else '3840x2160'
         note=('In Topaz GUI import BOTH input eye MKVs and use IDENTICAL settings, preserve frame rate and geometry.\n'
               f'Export {size} FFV1 at original FPS to:\n{targets[0]}\n{targets[1]}\n'
               'Then run resume. Eye order/depth must be visually reviewed.\n')
@@ -1327,6 +1344,7 @@ def main():
     run=cmds.add_parser('run')
     run.add_argument('--source',required=True)
     run.add_argument('--recipe')
+    run.add_argument('--hdr-only',action='store_true')
     run.add_argument('--mode',choices=['passthrough','free','topaz'],default='passthrough')
     run.add_argument('--resolution',choices=['native','4k','8k'],default='4k')
     run.add_argument('--cadence',choices=['auto','progressive','ivtc','deinterlace'],default='auto')
@@ -1395,7 +1413,7 @@ def start(c:dict,a)->dict:
         raise PipelineError('Post-Topaz stereo HDR requires MVC. For paired 2D use Free processing.')
     profile=getattr(a,'hdr_profile','conservative')
     if a.hdr_experiment and not info['mvc_detected']:
-        a.revision=(getattr(a,'revision','') or '')+'-pq-'+profile
+        a.revision=(getattr(a,'revision','') or '')+'-pq-'+profile+('-only' if getattr(a,'hdr_only',False) else '')
     if a.hdr_experiment and (info['hdr_detected'] or info.get('dolby_vision_detected')):
         raise PipelineError('HDR experiment only applies to SDR originals, never existing HDR/Dolby Vision.')
     if not recipe and a.mode=='topaz' and a.resolution=='8k':raise PipelineError('Use Free processing for 8K. Topaz-first processing requires 4K.')
@@ -1434,6 +1452,7 @@ def start(c:dict,a)->dict:
              'audio':'pass through original bitstreams when remuxing; configure LAV bitstream in MPC-BE',
          }}
     if recipe:job['recipe']=recipe
+    elif getattr(a,'hdr_only',False) and a.hdr_experiment and not info['mvc_detected']:job['hdr_only']=True
     if info['mvc_detected'] and a.mode!='passthrough':
         job['sdr_eyes']=not (recipe and recipe.get('staged') and a.hdr_experiment)
         if getattr(a,'audio_edition',None):

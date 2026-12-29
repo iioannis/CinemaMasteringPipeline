@@ -64,6 +64,7 @@ assert(render().includes('data-route="postAI" data-path="eyes"'));
 console.log('2D and 3D optional Topaz routes passed');
 m.source_3d=false;m.jobs=[];m.outputs=[];
 output('original',null);Object.assign(m.jobs[0],{kind:'pipeline',mode:'free',resolution:'4k',parent:null});
+Object.assign(m.outputs[0],{width:3840,height:2160,is_4k:true});assert(render().includes('3840 × 2160 · SDR'));assert(!render().includes('Original size'));
 assert(render().split('Topaz AI').pop().includes('Audio & mux'));
 const post={id:'enhanced',kind:'topaz_post',topaz_input:['original'],status:'await_topaz'};
 m.jobs.push(post);assert(render().includes('Awaiting exports'));assert.equal(count('captions'),1);
