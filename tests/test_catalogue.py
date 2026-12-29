@@ -71,3 +71,29 @@ class Library(unittest.TestCase):
     with cat.db(True) as c:c.execute("delete from records where k like 'edition:%'")
     self.assertEqual(cat.restore(self.app)['count'],2)
     self.assertFalse(cat.childfeed(self.app))
+ def test_private_edit_and_conflicts(self):
+    folder=cat.library(self.app)/'Film';folder.mkdir(parents=True)
+    p=folder/'test.mkv';p.write_bytes(b'film')
+    self.e.update(sig=cat.signature(p),path=str(p),movie='film',file=p.name,mid='x')
+    with cat.db(True) as c:
+        cat.put(c,'edition:one',self.e)
+        cat.put(c,'edition:two',dict(self.e,id='two'))
+    change=dict(revision=cat.revision(self.e),fields=dict(supervision=True,plot=''))
+    with patch.object(cat,'replace_record',side_effect=AssertionError):
+        cat.update_edition(self.app,self.e,change)
+    with self.assertRaises(ValueError):cat.update_edition(self.app,self.e,change)
+    with cat.db() as c:
+        self.assertTrue(cat.read(c,'edition:one')['policy']['supervision'])
+        self.assertNotIn('supervision',cat.read(c,'edition:two')['policy'])
+ def test_rollback_on_commit_failure(self):
+    folder=cat.library(self.app)/'Film';folder.mkdir(parents=True)
+    p=folder/'test.mkv';p.write_bytes(b'film')
+    side=p.with_suffix('.nfo');side.write_bytes(b'old')
+    self.e.update(sig=cat.signature(p),path=str(p),movie='film',file=p.name,mid='x',technical={'layout':'2D'})
+    with cat.db(True) as c:cat.put(c,'edition:one',self.e)
+    tmp=self.root/'new';tmp.write_bytes(b'new')
+    with patch.object(cat.preshow,'document',return_value={}),patch.object(cat,'put',side_effect=OSError),self.assertRaises(OSError):
+        cat.replace_record(cat.library(self.app),self.e,dict(self.e),media=tmp)
+    self.assertEqual(p.read_bytes(),b'film')
+    self.assertEqual(side.read_bytes(),b'old')
+    self.assertFalse(p.with_suffix('.cinema.json').exists())

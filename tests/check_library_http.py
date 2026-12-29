@@ -27,6 +27,34 @@ with tempfile.TemporaryDirectory() as td:
     time.sleep(.15)
  print(q[-1]['status'],q[-1]['message'])
  if q[-1]['status']!='completed':print(Path(q[-1]['log']).read_text()[-500:]);raise Exception()
+ ed=api('catalogue',dict(action='load',mid=mid))['editions'][0]
+ path=next((movies/'_CinemaLibrary').glob('*/*.mkv'))
+ before=path.stat().st_mtime_ns
+ assert q[-1]['transfer']['stage']=='Finalising library files'
+ assert 'LIBRARY_PROGRESS' in Path(q[-1]['log']).read_text()
+ def change(**fields):
+    ref=api('catalogue',dict(action='load',mid=mid))['editions'][0]
+    api('catalogue',dict(action='update',mid=mid,id=ref['id'],revision=ref['revision'],fields=fields))
+ change(supervision=True,plot='')
+ assert not api('viewer',{})['editions']
+ change(title='Renamed',tmdb='123',supervision=False)
+ assert api('viewer',{})['editions'][0]['title']=='Renamed'
+ for suffix in ['.nfo','.cinema.json','.playback.json']:
+    data=path.with_suffix(suffix).read_text()
+    assert 'Renamed' in data and 'private' not in data and 'supervision' not in data
+ assert path.stat().st_mtime_ns==before and len(api('state')['queue']['items'])==1
+ assert len(list((movies/'_CinemaLibrary').glob('*/*.mkv')))==1
+ ref=api('catalogue',dict(action='load',mid=mid))['editions'][0]
+ api('catalogue',dict(action='reembed',mid=mid,id=ref['id'],revision=ref['revision']))
+ for _ in range(120):
+    q=api('state')['queue']['items']
+    if q[-1]['status'] in ['failed','completed']:break
+    time.sleep(.15)
+ assert q[-1]['status']=='completed',Path(q[-1]['log']).read_text()
+ assert api('viewer',{})['editions'][0]['id']==ed['id']
+ import hashlib
+ assert json.loads(path.with_suffix('.playback.json').read_text())['sha256']==hashlib.sha256(path.read_bytes()).hexdigest()
+ change(title='Sample')
  api('catalogue',dict(action='settings',pin='123456',style='Standard',automatic=['U'],age=6,autoPublish=True))
  try:api('movies');raise AssertionError()
  except urllib.error.HTTPError as ex:assert ex.code==403
@@ -48,8 +76,8 @@ with tempfile.TemporaryDirectory() as td:
  api('editions',dict(movie_id=mid,action='queue',tracks=inv,branches=[dict(size='native',form='half',encoder='x265')]))
  for i in range(120):
     q=api('state')['queue']['items']
-    if len(q)==3 and q[-1]['status']=='completed':break
+    if len(q)==4 and q[-1]['status']=='completed':break
     time.sleep(.12)
- print([(x['status'],x['message']) for x in q]);assert len(q)==3 and q[-1]['status']=='completed'
+ print([(x['status'],x['message']) for x in q]);assert len(q)==4 and q[-1]['status']=='completed'
  assert not api('viewer',{})['editions']
  print('HTTP PASS')

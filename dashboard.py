@@ -947,6 +947,8 @@ class Dashboard:
                     for line in iter(proc.stdout.readline,''):
                         if task['action']=='sbs':
                             with self.lock:packing_progress(task,line,metrics)
+                        if task['action']=='publish' and line.startswith('LIBRARY_PROGRESS '):
+                            with self.lock:task['transfer']=json.loads(line.split(' ',1)[1])
                         output.write(line);output.flush()
                     code=proc.wait()
                     proc.stdout.close()
@@ -1104,7 +1106,7 @@ def log_level(line:str)->str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version='CinemaMasteringStudio/1.9.0'
+    server_version='CinemaMasteringStudio/1.9.1'
     def log_message(self,fmt,*args):
         # Avoid noisy request access logs; errors still appear.
         if self.path.startswith('/api/'):return
@@ -1151,6 +1153,8 @@ class Handler(BaseHTTPRequestHandler):
                 active_progress=None
                 if task and task['action']=='sbs':
                     active_progress=task.get('packing',{'stage':'Preparing 3D MKV'})
+                elif task and task['action']=='publish':
+                    active_progress=task.get('transfer',{'stage':'Preparing library files'})
                 elif task:
                     try:
                         movie=self.app.movie(task['source_id'])
@@ -1300,8 +1304,8 @@ def main():
     with exclusive_gui_lock():
         html=(ASSET_DIR/'index.html').read_text(encoding='utf8')
         js=(ASSET_DIR/'app.js').read_text(encoding='utf8')
-        if 'data-version="1.9.0"' not in html or 'class="fork"' not in js or 'filmGraph' not in js or '.graph122' not in (ASSET_DIR/'styles.css').read_text(encoding='utf8'):
-            raise SystemExit('Mixed dashboard files. Extract v1.9.0 into a new folder.')
+        if 'data-version="1.9.1"' not in html or 'class="fork"' not in js or 'filmGraph' not in js or '.graph122' not in (ASSET_DIR/'styles.css').read_text(encoding='utf8'):
+            raise SystemExit('Mixed dashboard files. Extract v1.9.1 into a new folder.')
         from lifecycle import ManagedServer
         class Server(ManagedServer,ThreadingHTTPServer):daemon_threads=True
         try:server=Server(('127.0.0.1',a.port),Handler)
@@ -1309,7 +1313,7 @@ def main():
         app=Dashboard()
         server.app=app
         link=f'http://127.0.0.1:{server.server_port}'
-        print('Cinema Mastering Studio v1.9.0 running: '+link,flush=True)
+        print('Cinema Mastering Studio v1.9.1 running: '+link,flush=True)
         print('LOCAL ONLY. Existing command-line jobs are not interrupted.',flush=True)
         if not a.no_browser:threading.Timer(0.6,lambda:webbrowser.open(link)).start()
         try:

@@ -209,7 +209,7 @@
     const q=($('searchMovies').value||'').trim().toLowerCase();const f=$('filterMovies').value;
     return movies.filter(m=>{
       const af=$('ageFilter').value,cl=m.classification||{};
-      if(af&&af!=='All ratings'&&!(af==='Child-friendly'?cl.friendly:af==='Supervised'?cl.supervision:af===cl.decision||af===cl.rating))return false;
+      if(af&&af!=='All ratings'&&!(af==='Child-friendly'?cl.friendly:af==='Supervised'?cl.supervision:af===cl.decision||af===cl.rating||cl.filters?.includes(af)))return false;
       const subs=m.meta?.subs,has=subs?.some(t=>t.code==='el');
       if(f==='greek'&&!has&&!greekOutput(m))return false;
       if(f==='nogreek'&&(!subs||has))return false;
@@ -234,7 +234,7 @@
       ${checkboxes?`<td><input data-checkmovie="${esc(m.id)}" type="checkbox" ${selected.has(m.id)?'checked':''} aria-label="Select ${esc(m.title)}"/></td>`:''}
       <td><div class="movie-name" data-tip="${esc(m.title)}">${esc(m.title)}</div><div class="movie-sub">${esc(projectFor(m.id)?.name?projectFor(m.id).name+" · ":"")}${esc(m.folder)}</div>${checkboxes&&!m.source_hdr?'<button class="btn btn-outline preview" data-quick="'+esc(m.id)+'">▶ Test 30s</button>':''}</td>
       <td><strong>${esc((m.meta&&m.meta.width)?`${m.meta.width}×${m.meta.height}`:'—')}</strong><div class="badges">${sourceTags(m)}</div></td><td><div class="badges">${audioTags(m)}</div></td><td><div class="badges">${subTags(m)}</div></td>
-      <td><button class="btn btn-outline" data-classify="${esc(m.id)}">${esc(m.classification?.rating||"Unrated")} · ${esc(m.classification?.decision||"Review")}</button></td><td><div class="badges">${chips(m)}</div></td>
+      <td><button class="btn btn-outline" data-classify="${esc(m.id)}">${m.classification?.count>1?m.classification.count+" editions":esc(m.classification?.rating||"Unrated")+" · "+esc(m.classification?.supervision?"Supervised":m.classification?.decision||"Review")}</button></td><td><div class="badges">${chips(m)}</div></td>
       <td>${m.awaiting_topaz?statePill('await_topaz'):m.awaiting_greek?statePill('await_greek'):m.playable?statePill('completed'):m.processed?pill('Intermediates','violet'):m.has_jobs_in_progress?statePill('new'):'<span class="muted">Not processed</span>'}</td>
       <td>${m.topaz_done?'<span class="pill green">Complete</span>':m.awaiting_topaz?'<span class="pill amber">Pending GUI</span>':'<span class="pill dim">Not done</span>'}</td>
     </tr>`).join('')}</tbody></table>`;
@@ -260,7 +260,7 @@
     $('activeEngineStatus').textContent=active?'PROCESSING':ext?'EXTERNAL JOB RECORD':'IDLE';
     let card='<p class="muted">No dashboard-managed processing running. You can queue movies from the library.</p>';
     if(active){const m=lookup(active.source_id);const j=m?.jobs?.[0];
-      card=`<div class="overview-active-title">${esc(active.title)}</div><div class="small muted">${esc(active.action.replace('_',' '))} · ${esc(active.options?.encoder||'')}</div><div class="progress-head"><strong>${state?.active_progress?.overall_percent!=null?state.active_progress.overall_percent+(['edition','greek','sbs'].includes(active.action)?'% of stage':'% overall'):'Working · progress not yet measurable'}</strong><span>${state?.active_progress?.eta_seconds!=null?duration(state.active_progress.eta_seconds):'ETA pending'}</span></div><div class="progress-track"><div class="progress-fill" style="width:${state?.active_progress?.overall_percent??0}%"></div></div><div style="margin-top:16px"><button class="btn btn-outline" data-monitor="${esc(active.source_id)}">Open live inspector</button> ${cancelButton(active)}</div>`;
+      card=`<div class="overview-active-title">${esc(active.title)}</div><div class="small muted">${esc(active.action.replace('_',' '))} · ${esc(active.action==='publish'?[state.active_progress?.stage,state.active_progress?.speed].filter(Boolean).join(' · '):active.options?.encoder||'')}</div><div class="progress-head"><strong>${state?.active_progress?.overall_percent!=null?state.active_progress.overall_percent+(['edition','greek','sbs','publish'].includes(active.action)?'% of stage':'% overall'):'Working · progress not yet measurable'}</strong><span>${state?.active_progress?.eta_seconds!=null?duration(state.active_progress.eta_seconds):'ETA pending'}</span></div><div class="progress-track"><div class="progress-fill" style="width:${state?.active_progress?.overall_percent??0}%"></div></div><div style="margin-top:16px"><button class="btn btn-outline" data-monitor="${esc(active.source_id)}">Open live inspector</button> ${cancelButton(active)}</div>`;
     }else if(ext){card=`<div class="overview-active-title">${esc(ext.title)}</div><p class="small muted">Existing job record found on disk. Select it to inspect frame progress and timestamps; this dashboard will not take over the process.</p><button class="btn btn-outline" data-monitor="${esc(ext.id)}">View existing job</button>`;}
     $('activeOverview').innerHTML=card;
     const q=queue.filter(j=>['pending','running','waiting'].includes(j.status)).slice(0,6);
@@ -1380,7 +1380,7 @@
       if(n==null)return '<div class="flowline"><progress></progress> '+esc(p.stage||'Preparing 3D MKV')+'</div>';
       return '<div class="flowline"><progress max="100" value="'+Number(n)+'"></progress> '+esc(n)+'% encoded · '+fmt(p.frame)+' / '+fmt(p.total)+' frames · '+(p.fps?esc(p.fps)+' fps · ':'')+(p.speed?esc(p.speed)+' · ':'')+(p.eta_seconds==null?'Estimating time…':'Encode ETA '+clock(p.eta_seconds))+'</div>';
     }
-    if(t.action!=='edition'&&!(t.action==='greek'&&t.status==='running'))return '';
+    if(t.action!=='edition'&&!(['greek','publish'].includes(t.action)&&t.status==='running'))return '';
     if(['failed','cancelled','waiting','interrupted'].includes(t.status))return `<button class="btn btn-outline" data-retrybranch="${esc(t.id)}">${t.status==='waiting'?'Check exports':'Retry branch'}</button>`;
     if(t.status!=='running')return '';
     const p=state.active_progress||{},n=p.overall_percent;
@@ -1527,11 +1527,27 @@
   function policy(d){
     return '<h3>Private parental review</h3><div class="catgrid">'+item('decision','Child access',d.decision,['Review','Approved','Blocked'])+item('child','Child friendly',d.child,['Unknown','Yes','No'])+item('minimum','Minimum age',d.minimum)+item('notes','Parent notes',d.notes)+['threat','violence','languageAdvice','sexual'].map((k,i)=>item(k,['Threat / scares','Violence','Language','Sexual content'][i],d[k],['Unknown','None','Mild','Moderate','Strong'])).join('')+flag('supervision','Adult supervision only',d.supervision)+flag('family','Include in Family if eligible',d.family)+flag('guests','Allow for guests',d.guests)+flag('trailerApproved','Trailer reviewed separately',d.trailerApproved)+'</div><p>Review follows automatic ratings. Blocked, supervision, minimum age and Child friendly = No override approval. Unrated films require explicit approval.</p>';
   }
-  async function editMovie(mid){
+  async function editMovie(mid,selection){
     catalogMid=mid;editing=null;
-    const r=await cat('load',{mid}),d=r.fields;catalogArt={poster:d.poster,fanart:d.fanart};
-    showCat(lookup(mid).title,'<div class="catgrid">'+Object.entries({title:'Movie title',year:'Year',tmdb:'TMDB ID',imdb:'IMDb ID',original:'Original title',director:'Director',collection:'Collection',genres:'Genres',language:'Original language',plot:'Synopsis',us:'US rating',cut:'Cut',edition:'Edition name',model:'Topaz model',playback:'Playback profile',automation:'Automation preset'}).map(([k,n])=>item(k,n,d[k])).join('')+item('rating','UK · BBFC',d.rating,ratings)+'</div>'+button('lookupMeta','Look up on TMDB')+'<div id="hits"></div><p>This product uses the TMDB API but is not endorsed or certified by TMDB. Check classification against the exact cut.</p>'+policy(d)+'<h3>Library copy</h3><select class="field" id="catTarget">'+opts([['','Original'],...r.outputs.map(n=>[n,n])],'')+'</select><p>Choose the exact edition reviewed. A new copy and sidecars will be written to _CinemaLibrary. Other versions keep separate permissions.</p><div class="bulk-actions">'+button('saveCat','Save source defaults')+button('publishCat','Queue publication')+'</div>');
-    $('catTarget').onchange=()=>{for(const k of ['family','guests','trailerApproved'])$('cat_'+k).checked=false;$('cat_decision').value='Review';$('cat_rating').value='Unrated';catMsg('Review this edition and confirm its UK rating.')};
+    const r=await cat('load',{mid}),list=r.editions||[],current=selection===undefined?list[0]:list.find(e=>e.id===selection);
+    const d=current?current.fields:r.fields;catalogArt=current?{}:{poster:d.poster,fanart:d.fanart};
+    const chooser='<label>Editing<select class="field" id="editTarget">'+opts([...list.map(e=>[e.id,e.file]),['','Source defaults / publish new edition']],current?.id||'')+'</select></label>';
+    const existing='<p>Updates only this edition and its PreShow details. The movie stays unchanged. Re-embed writes saved public metadata into the MKV using a temporary copy.</p><div class="bulk-actions">'+button('updateCat','Update existing edition')+button('hashCat','Verify integrity')+button('embedCat','Re-embed saved MKV tags')+'</div>';
+    showCat(lookup(mid).title,chooser+'<div class="catgrid">'+Object.entries({title:'Movie title',year:'Year',tmdb:'TMDB ID',imdb:'IMDb ID',original:'Original title',director:'Director',collection:'Collection',genres:'Genres',language:'Original language',plot:'Synopsis',us:'US rating',cut:'Cut',edition:'Edition name',model:'Topaz model',playback:'Playback profile',automation:'Automation preset'}).map(([k,n])=>item(k,n,d[k])).join('')+item('rating','UK · BBFC',d.rating,ratings)+'</div>'+button('lookupMeta','Look up on TMDB')+'<div id="hits"></div><p>This product uses the TMDB API but is not endorsed or certified by TMDB. Check classification against the exact cut.</p>'+policy(d)+(current?existing:'<h3>Library copy</h3><select class="field" id="catTarget">'+opts([['','Original'],...r.outputs.map(n=>[n,n])],'')+'</select><p>Choose the exact edition reviewed. A new copy and sidecars will be written to _CinemaLibrary. Other versions keep separate permissions.</p><div class="bulk-actions">'+button('saveCat','Save source defaults')+button('publishCat','Publish new edition')+'</div>'));
+    $('editTarget').onchange=go(()=>editMovie(mid,$('editTarget').value));
+    if(current){
+      const ref={mid,id:current.id,revision:current.revision};
+      $('updateCat').onclick=go(async()=>{
+        const result=await cat('update',{...ref,fields:fields(),...catalogArt});
+        $('catalog').close();await refresh();
+        notice(result.warnings?.length?'Saved. Artwork unavailable for '+result.warnings.join(', '):'Edition updated. Movie unchanged.');
+      });
+      for(const [key,a] of [['embedCat','reembed'],['hashCat','verify']])$(key).onclick=go(async()=>{
+        if(!confirm((a==='reembed'?'Rewrite the MKV using saved tags? This requires a temporary full copy.':'Read the whole file to verify integrity?')+' Unsaved form edits will be discarded.'))return catMsg('Cancelled.');
+        await cat(a,ref);$('catalog').close();await refresh();pageTo('queue');
+      });
+    }
+    if(!current)$('catTarget').onchange=()=>{for(const k of ['family','guests','trailerApproved'])$('cat_'+k).checked=false;$('cat_decision').value='Review';$('cat_rating').value='Unrated';catMsg('Review this edition and confirm its UK rating.')};
     async function find(id){
       const res=await cat('lookup',{title:val('title'),year:val('year'),tmdb:id});
       if(res.matches){$('hits').innerHTML=res.matches.map(x=>'<button class="btn btn-outline" data-match="'+x.id+'">'+esc(x.title+' '+x.year)+'</button>').join('');catMsg('Select the matching film.');return}
@@ -1540,6 +1556,7 @@
     }
     $('lookupMeta').onclick=go(()=>find(val('tmdb')));
     $('hits').onclick=e=>{if(e.target.dataset.match)go(()=>find(e.target.dataset.match))()};
+    if(current)return;
     for(const [key,a] of [['saveCat','save'],['publishCat','publish']])$(key).onclick=go(async()=>{
       if(a==='publish'&&!confirm('Publish this exact edition with the displayed classification and permissions?'))return catMsg('Cancelled.');
       await cat(a,{mid,fields:fields(),...catalogArt,target:$('catTarget').value});$('catalog').close();await refresh();if(a==='publish')pageTo('queue');
@@ -1611,10 +1628,10 @@
 
   async function boot(){
     const build=$('build');
-    if(build.dataset.version!=='1.9.0'||!$('movieTree')||$('sbsForm').options.length!==12){
-      alert('Mixed dashboard files. Extract v1.9.0 into a fresh folder.');return;
+    if(build.dataset.version!=='1.9.1'||!$('movieTree')||$('sbsForm').options.length!==12){
+      alert('Mixed dashboard files. Extract v1.9.1 into a fresh folder.');return;
     }
-    build.textContent='v1.9.0 · '+location.port;
+    build.textContent='v1.9.1 · '+location.port;
     try{await api('/api/state')}catch(err){
       if(err.status===403){
         const modal=$('catalog');showCat('Parent access','<input class="field" type="password" id="unlockPin" placeholder="Parent PIN">'+button('unlock','Unlock'));

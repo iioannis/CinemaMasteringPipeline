@@ -63,9 +63,19 @@ def draft(c,app,m):
 def annotate(app,items):
     with db() as c:
         settings=read(c,'settings',{})
+        grouped={}
+        for e in records(c,'edition:').values():
+            if e.get('mid'):grouped.setdefault(e['mid'],[]).append(e)
         for m in items:
-            d=draft(c,app,m)
-            m['classification']=dict(rating=d['rating'],decision=d['decision'],supervision=d.get('supervision'),friendly=allowed(dict(rating=d['rating'],policy=d),'Genevieve',settings))
+            rows=grouped.get(m['id'],[])
+            if rows:
+                e=rows[0];d=e.get('policy',{})
+                m['classification']=dict(rating=e.get('rating','Unrated'),decision=d.get('decision','Review'),
+                    count=len(rows),filters=sorted({str(v) for r in rows for v in (r.get('rating'),r.get('policy',{}).get('decision')) if v}),
+                    supervision=any(r.get('policy',{}).get('supervision') for r in rows),friendly=any(allowed(row,'Genevieve',settings) and valid(row) for row in rows))
+            else:
+                d=draft(c,app,m)
+                m['classification']=dict(rating=d['rating'],decision=d['decision'],supervision=d.get('supervision'),friendly=allowed(dict(rating=d['rating'],policy=d),'Genevieve',settings))
     return items
 def tmdb(d):
     token=os.environ.get('TMDB_READ_TOKEN')
@@ -83,10 +93,46 @@ def tmdb(d):
     return dict(title=j['title'],year=j.get('release_date','')[:4],original=j.get('original_title'),plot=j.get('overview'),genres=', '.join(g['name'] for g in j['genres']),director=', '.join(x['name'] for x in j['credits']['crew'] if x['job']=='Director'),language=j.get('original_language'),collection=(j.get('belongs_to_collection') or {}).get('name',''),imdb=j.get('imdb_id'),tmdb=j['id'],us=', '.join(ratings('US')),rating=gb[0] if len(gb)==1 and gb[0] in RATINGS else 'Unrated',suggestions=gb,poster=j.get('poster_path'),fanart=j.get('backdrop_path'))
 def slug(s):
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]','-',str(s)).strip(' .')[:100].rstrip(' .')
+def meter(stage,total):
+    start=time.monotonic();last=None
+    def report(done):
+        nonlocal last
+        now=time.monotonic()
+        if last is not None and done<total and now-last<0.75:return
+        last=now
+        speed=done/max(now-start,0.001)
+        cm.tell('LIBRARY_PROGRESS '+json.dumps(dict(stage=stage,bytes=done,total=total,
+            overall_percent=min(100,round(100*done/max(1,total),1)),
+            speed=f'{done/1e9:.2f} / {total/1e9:.2f} GB · {speed/1e6:.1f} MB/s',
+            eta_seconds=round(max(0,total-done)/speed) if speed else None)))
+    report(0)
+    return report
+
+def blocks(p,stage):
+    report=meter(stage,Path(p).stat().st_size)
+    with Path(p).open('rb') as f:
+        while b:=f.read(4<<20):
+            job_control.checkpoint()
+            yield b
+            report(f.tell())
+
+def remux(cmd,tmp,p):
+    import threading
+    total=p.stat().st_size
+    report=meter('Remux · estimated',total)
+    stop=threading.Event()
+    def watch():
+        while not stop.wait(1):
+            try:report(min(tmp.stat().st_size,int(total*0.99)))
+            except OSError:pass
+    thread=threading.Thread(target=watch,daemon=True);thread.start()
+    try:cm.run_cmd(cmd+[tmp])
+    finally:stop.set();thread.join()
+    report(total)
+
 def digest(p):
     h=hashlib.sha256()
-    with Path(p).open('rb') as f:
-        while b:=f.read(4<<20):job_control.checkpoint();h.update(b)
+    for b in blocks(p,'SHA-256 verification'):h.update(b)
     return h.hexdigest()
 def describe(c,p,extra):
     pj=cm.probe(c,p);v=cm.video_track(pj);mi=ml.supplement(c,p)
@@ -134,8 +180,8 @@ def embed(c,p,tmp,e):
         candidate=Path(cm.tool(c,'mkvmerge')).with_name('mkvpropedit.exe')
         if candidate.exists():editor=str(candidate)
     if editor and p.suffix.lower()=='.mkv':
-        with p.open('rb') as src,tmp.open('xb') as f:
-            while b:=src.read(4<<20):job_control.checkpoint();f.write(b)
+        with tmp.open('xb') as f:
+            for b in blocks(p,'Copy movie'):f.write(b)
         tags=ET.Element('Tags');tag=ET.SubElement(tags,'Tag');ET.SubElement(tag,'Targets')
         for k,v in fields.items():
             n=ET.SubElement(tag,'Simple');ET.SubElement(n,'Name').text=k;ET.SubElement(n,'String').text=v
@@ -146,7 +192,8 @@ def embed(c,p,tmp,e):
         require(p.suffix.lower()!='.mkv' or (tech['codec'] in ('ffv1','hevc') and tech['colour'] in ('SDR','Colour unknown') and not tech['signal'] and tech['layout']=='2D'),'Install MKVToolNix with mkvpropedit for this MKV.')
         cmd=[cm.tool(c,'ffmpeg'),'-v','error','-i',p,'-map','0','-c','copy']
         for k,v in fields.items():cmd+=['-metadata',k+'='+v]
-        cm.run_cmd(cmd+[tmp])
+        remux(cmd,tmp,p)
+    cm.tell('LIBRARY_PROGRESS {"stage":"Checking tags and tracks"}')
     check=cm.probe(c,tmp)
     tags={k.upper():v for k,v in check['format'].get('tags',{}).items()}
     require(tags.get('CINEMA_EDITION_ID')==e['id'] and json.loads(tags['CINEMA_METADATA'])==e,'Embedded metadata verification failed.')
@@ -186,14 +233,114 @@ def plan(app,m,target):
             info['donor_audio']=any(t.get('donor') and t['kind']=='audio' for t in recipe.get('tracks',[]))
     if o and o.get('stereo') and 'layout' not in info:info['layout']=o['stereo']
     return dict(p=str(p),source=m['path'],sig=signature(p),root=str(library(app)),movie=movie,mid=m['id'],data=d,info=info,style=settings.get('style','Detailed'))
+def public_record(e):
+    return {k:v for k,v in e.items() if k in PUBLIC or k in (
+        'movie','id','version','technical','file','sha256','poster','fanart','trailer','trailer_hash')}
+
+def revision(e):
+    return hashlib.sha256(json.dumps(e,sort_keys=True).encode()).hexdigest()
+
+def checked(e,root):
+    p=Path(e['path'])
+    require(p.resolve().parent.parent==Path(root).resolve() and not p.is_symlink()
+            and p.name==e['file'] and p.suffix.lower()=='.mkv' and valid(e),
+            'Edition missing or changed. Verify the library before editing.')
+    return p
+
+def replace_record(root,old,e,assets=None,media=None):
+    p=checked(old,root)
+    writes=dict(assets or {})
+    writes[p.with_suffix('.nfo')]=xml(e)
+    writes[p.with_suffix('.playback.json')]=json.dumps(preshow.document(e),indent=2).encode()
+    writes[p.with_suffix('.cinema.json')]=json.dumps(public_record(e),indent=2).encode()
+    tmp=Path(tempfile.mkdtemp(dir=root,prefix='_metadata-'))
+    cleanup=True
+    try:
+        pairs=[]
+        for dest,data in writes.items():
+            new=tmp/dest.name
+            new.write_bytes(data)
+            pairs.append((dest,new))
+        if media:pairs.append((p,media))
+        undo=[]
+        try:
+            with db(True) as con:
+                key='edition:'+old['id']
+                require(read(con,key)==old,'Edition changed. Reopen the editor.')
+                checked(old,root)
+                for dest,new in pairs:
+                    require(not dest.is_symlink() and (not dest.exists() or dest.is_file()),'Unexpected library entry.')
+                    backup=None
+                    if dest.exists():
+                        backup=tmp/('old-'+dest.name)
+                        os.replace(dest,backup)
+                    undo.append((dest,backup))
+                    os.replace(new,dest)
+                if media:e['sig']=signature(p)
+                put(con,key,e)
+        except BaseException:
+            cleanup=False
+            for dest,backup in reversed(undo):
+                if backup:os.replace(backup,dest)
+                else:dest.unlink(missing_ok=True)
+            cleanup=True
+            raise
+    finally:
+        if cleanup:shutil.rmtree(tmp,ignore_errors=True)
+
+def update_edition(app,old,d):
+    p=checked(old,library(app))
+    require(d.get('revision')==revision(old),'Edition changed. Reopen the editor.')
+    x=clean({**old,**old.get('policy',{}),**d['fields']})
+    e=dict(old)
+    e.update({k:x[k] for k in PUBLIC if k in x and (k in old or x[k])})
+    e['policy']={k:x[k] for k in PRIVATE if k in x}
+    if e.get('trailer') and e['policy'].get('trailerApproved') and not old.get('policy',{}).get('trailerApproved'):
+        require(trailer(old) and digest(p.with_name(e['trailer']))==e.get('trailer_hash'),'Trailer changed.')
+    assets={};warnings=[]
+    for key,size in [('poster','w500'),('fanart','w1280')]:
+        path=d.get(key)
+        if not path or not re.fullmatch('/[a-zA-Z0-9_-]+[.]jpg',path):continue
+        try:
+            with urllib.request.urlopen('https://image.tmdb.org/t/p/'+size+path,timeout=12) as res:
+                raw=res.read(12582913)
+            require(len(raw)<=12582912 and raw.startswith(b'\xff\xd8'),'Invalid artwork')
+            dest=p.with_name(p.stem+'-'+key+'.jpg')
+            assets[dest]=raw;e[key]=dest.name
+        except (OSError,ValueError):warnings.append(key)
+    if assets or public_record(e)!=public_record(old):
+        replace_record(library(app),old,e,assets)
+    else:
+        with db(True) as con:
+            key='edition:'+e['id']
+            require(read(con,key)==old,'Edition changed. Reopen the editor.')
+            put(con,key,e)
+    return dict(warnings=warnings)
+
+def reembed(c,spec):
+    with db() as con:old=read(con,'edition:'+spec['reembed'])
+    require(old and revision(old)==spec['revision'],'Edition changed. Queue again.')
+    root=Path(spec['root']);p=checked(old,root)
+    require(shutil.disk_usage(root).free>p.stat().st_size+32*1024**2,'Insufficient space for temporary copy.')
+    require(digest(p)==old['sha256'],'Integrity mismatch. Original retained.')
+    with tempfile.TemporaryDirectory(dir=root,prefix='_embedding-') as work:
+        tmp=Path(work)/p.name
+        tags=public_record(old);tags.pop('sha256')
+        embed(c,p,tmp,tags)
+        e=dict(old,sha256=digest(tmp))
+        job_control.checkpoint()
+        replace_record(root,old,e,media=tmp)
+    cm.tell('Updated embedded tags and checksum')
+
 def run(spec):
     c=cm.config(cm.HERE/'config.json')
+    if 'reembed' in spec:return reembed(c,spec)
     if 'check' in spec:
         require(digest(spec['path'])==spec['check'],'SHA-256 mismatch. Inspect the file.');return
     p=Path(spec['p']);d=spec['data'];require(signature(p)==spec['sig'],'Source changed since selection.')
     cm.tell('Metadata enrichment')
     e={k:d[k] for k in PUBLIC if d.get(k)}
-    e.update(movie=spec['movie'],id=uid(),version='1.9.0',technical=describe(c,p,spec['info']))
+    e.update(movie=spec['movie'],id=uid(),version='1.9.1',technical=describe(c,p,spec['info']))
     root=Path(spec['root']);folder=root/(slug(d['title'])[:70]+(' ('+d['year']+')' if d.get('year') else ''))
     require(folder.resolve().parent==root.resolve() and folder!=root,'Invalid title.')
     folder.mkdir(parents=True,exist_ok=True)
@@ -208,6 +355,7 @@ def run(spec):
         tmp=Path(td)/e['file'];embed(c,p,tmp,e)
         cm.tell('SHA-256 integrity check')
         e['sha256']=digest(tmp)
+        cm.tell('LIBRARY_PROGRESS {"stage":"Artwork and library files"}')
         # Read final stream indices and dispositions after remuxing.
         e['technical']=describe(c,tmp,dict(spec['info'],layout=e['technical']['layout']))
         files=[]
@@ -227,9 +375,10 @@ def run(spec):
         trail=Path(spec['source']).with_name(Path(spec['source']).stem+'-trailer.mp4')
         if trail.is_file() and not trail.is_symlink():
             dest=tmp.with_name(stem+'-trailer.mp4')
-            with trail.open('rb') as src,dest.open('wb') as out:
-                while b:=src.read(4<<20):job_control.checkpoint();out.write(b)
+            with dest.open('wb') as out:
+                for b in blocks(trail,'Copy trailer'):out.write(b)
             files.append(dest);e['trailer']=dest.name;e['trailer_hash']=digest(dest)
+        cm.tell('LIBRARY_PROGRESS {"stage":"Finalising library files"}')
         nfo=tmp.with_suffix('.nfo');nfo.write_bytes(xml(e))
         playback_file=tmp.with_suffix('.playback.json')
         cm.write_json(playback_file,preshow.document(e))
@@ -251,7 +400,7 @@ def queue(app,m,spec):
     key=uuid.uuid4().hex[:12]
     path=DATA/'publications'/(key+'.json');cm.write_json(path,spec)
     with app.cv:
-        app.queue.append(dict(id=key,source=m['path'],source_id=m['id'],title=m['title']+' · '+('Check integrity' if 'check' in spec else 'Publish edition'),action='publish',options={},created_utc=cm.now(),status='pending',message='Library',log=str(DATA/'logs'/(key+'.log'))))
+        app.queue.append(dict(id=key,source=m['path'],source_id=m['id'],title=m['title']+' · '+('Check integrity' if 'check' in spec else 'Re-embed tags' if 'reembed' in spec else 'Publish edition'),action='publish',options={},created_utc=cm.now(),status='pending',message='Library',log=str(DATA/'logs'/(key+'.log'))))
         app._save_queue();app.cv.notify_all()
     return dict(id=key)
 def restore(app):
@@ -305,7 +454,18 @@ def admin(app,d):
         return {}
     m=app.movie(d['mid'])
     if a=='load':
-        with db() as c:return dict(fields=draft(c,app,m),outputs=[o['name'] for o in eligible(m)])
+        with db() as c:
+            editions=[dict(id=e['id'],file=e['file'],revision=revision(e),
+                      fields={**{k:e[k] for k in PUBLIC if k in e},**e.get('policy',{})})
+                      for e in records(c,'edition:').values() if e.get('mid')==m['id']]
+            return dict(fields=draft(c,app,m),outputs=[o['name'] for o in eligible(m)],editions=editions)
+    if a in ('update','reembed'):
+        with db() as c:e=read(c,'edition:'+d['id'])
+        require(e and e.get('mid')==m['id'],'Select an edition of this movie.')
+        if a=='update':return update_edition(app,e,d)
+        checked(e,library(app))
+        require(d.get('revision')==revision(e),'Reopen the editor.')
+        return queue(app,m,dict(reembed=e['id'],revision=revision(e),root=str(library(app))))
     if a=='verify':
         with db() as c:e=read(c,'edition:'+d['id'])
         return queue(app,m,dict(check=e['sha256'],path=e['path']))
