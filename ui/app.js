@@ -1652,10 +1652,10 @@
 
   async function boot(){
     const build=$('build');
-    if(build.dataset.version!=='1.9.2'||!$('movieTree')||$('sbsForm').options.length!==12){
-      alert('Mixed dashboard files. Extract v1.9.2 into a fresh folder.');return;
+    if(build.dataset.version!=='1.9.3'||!$('movieTree')||$('sbsForm').options.length!==12){
+      alert('Mixed dashboard files. Extract v1.9.3 into a fresh folder.');return;
     }
-    build.textContent='v1.9.2 · '+location.port;
+    build.textContent='v1.9.3 · '+location.port;
     try{await api('/api/state')}catch(err){
       if(err.status===403){
         const modal=$('catalog');showCat('Parent access','<input class="field" type="password" id="unlockPin" placeholder="Parent PIN">'+button('unlock','Unlock'));

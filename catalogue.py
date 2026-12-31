@@ -448,7 +448,7 @@ def run(spec):
     p=Path(spec['p']);d=spec['data'];require(signature(p)==spec['sig'],'Source changed since selection.')
     cm.tell('Metadata enrichment')
     e={k:d[k] for k in PUBLIC if d.get(k)}
-    e.update(movie=spec['movie'],id=uid(),version='1.9.2',technical=describe(c,p,spec['info']))
+    e.update(movie=spec['movie'],id=uid(),version='1.9.3',technical=describe(c,p,spec['info']))
     link=spec.get('link')
     if link and spec['same'] is not True and not abs(e['technical']['duration']-spec['same'])<=1:
         link=None

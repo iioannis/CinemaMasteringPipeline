@@ -190,6 +190,10 @@ def process(c,src,info,paths,job,greek):
                 cm.run_cmd(args+['-i',src,'-map','0:v:0','-vf',pre,*tags,*FFV,tmp],paths['logs'])
                 cm.check_output(c,src,tmp,width=w,height=h,duration=duration)
                 tmp.replace(p)
+            else:
+                if p.is_symlink():raise ValueError('Unexpected restored file link.')
+                cm.check_output(c,src,p,width=w,height=h,duration=duration)
+                cm.tell(f'[REUSE] Verified restored dimensions and duration. Skipping restoration · {p}')
             files=[p]
     if stereo and files:cm.stereo_qc(c,*files,0)
     if ai and files:job["topaz_completed"]=True

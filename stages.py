@@ -57,6 +57,7 @@ def run(c,src,info,paths,job,files,greek=None):
             target=work/f'picture-{key}-{i}.mkv'
             tmp=target.with_suffix('.part.mkv');cm.control.partial(tmp)
             v=cm.video_track(cm.probe(c,p));fps=cm.fps_fraction(v)
+            cm.tell(f'[QC] {key} input · counting video packets in {p.name}')
             n=editions.packet_count(c,p)
             if n<=0:raise ValueError('No video frames.')
             graph=vf
@@ -69,10 +70,17 @@ def run(c,src,info,paths,job,files,greek=None):
                 graph=f'setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=6,{mode},trim=end_frame={n},format=yuv420p10le'
             tags=['-color_primaries','bt2020','-color_trc','smpte2084','-colorspace','bt2020nc','-color_range','tv'] if hdr else []
             codec=cm.hevc_encode_args(c,cm.encoder_backend(c,job),hdr=hdr) if encode else rt.FFV
-            cm.run_cmd([cm.tool(c,'ffmpeg'),'-nostdin','-v','warning','-y','-progress','pipe:2','-i',p,
-                        '-map','0:v:0','-vf',graph or 'null',*codec,*tags,tmp],paths['logs'])
+            # The motion filter owns cadence changes. Do not let the output
+            # synchronizer independently drop or duplicate filtered frames.
+            cm.tell(f'[QC] {key} · expecting {n} frames at {rate or fps} fps')
+            cm.run_cmd([cm.tool(c,'ffmpeg'),'-nostdin','-v','warning','-xerror','-y','-progress','pipe:2','-i',p,
+                        '-map','0:v:0','-vf',graph or 'null','-fps_mode:v','passthrough',*codec,*tags,tmp],paths['logs'])
             cm.check_output(c,src,tmp,width=v['width'],height=v['height'],fps=rate or fps)
-            if editions.packet_count(c,tmp)!=n:raise ValueError(key+' frame count mismatch.')
+            actual=editions.packet_count(c,tmp)
+            cm.tell(f'[QC] {key} · expected {n}, counted {actual} video packets')
+            if actual!=n:
+                raise ValueError(f'{key} frame count mismatch. Expected {n}, counted {actual} '
+                                 f'({actual-n:+d}) at {rate or fps} fps. Input {p}. Failed output {tmp}.')
             if hdr:cm.verify_hdr_eyes(c,[tmp])
             tmp.replace(target);result.append(target)
         if stereo:cm.stereo_qc(c,*result,0)
