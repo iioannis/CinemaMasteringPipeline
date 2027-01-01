@@ -312,6 +312,18 @@ def run(c,o):
     require(native or (src==base and not info['hdr_detected'] and not info['dolby_vision_detected']),'Protected source. Choose original remux.')
     root=src.parent/'_CinemaOutput';root.mkdir(exist_ok=True)
     work=Path(c.get('scratch_root') or src.parent/'_MasteringWork')/('shared-'+digest(o['source']))
+    key='edition-'+o['id']
+    old=cm.ssd.get(key)
+    if old or (not native and not o.get('pair') and cm.ssd.policy()['enabled'] and not work.exists()):
+        job=dict(id=key,mode='free',recipe={'staged':True},source_analysis=info)
+        paths={'work':work}
+        with cm.ssd.session(src,job,paths,cm.SIZES[o['size']],new=not old):
+            result=_assemble(c,o,src,base,info,native,root,paths['work'])
+            if result==0:job.update(cm.read_json(root/(key+'.manifest.json')))
+            return result
+    return _assemble(c,o,src,base,info,native,root,work)
+
+def _assemble(c,o,src,base,info,native,root,work):
     work.mkdir(parents=True,exist_ok=True)
     if not native and not o.get('pair') and not info['mvc_detected'] and o.get('expect_stereo'):
         raise ValueError('No verified MVC stream. Choose an existing pair or remux the original.')

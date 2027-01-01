@@ -391,7 +391,40 @@
     if($('autoScroll').checked)$('consoleLines').scrollTop=$('consoleLines').scrollHeight;
   }
   const stereoFields={archive:'archive3d',auto:'auto3d',after_topaz:'after3d',keep_eyes:'keep3d',swap:'swap3d',clean_demux:'demux3d',delete_after_topaz:'delete3d',replace:'replace3d'};
+  async function storage(data={action:'status'},fill=false){
+    try{
+      const r=await api('/api/scratch',data);
+      if(fill) for(const [k,v] of Object.entries(r.settings)){
+        const el=$('ssd'+k);
+        el[el.type==='checkbox'?'checked':'value']=v;
+      }
+      $('ssdSpace').textContent=r.volumes.map(v=>v.path+' · '+(v.free==null?'unavailable':Math.floor(v.free)+' GiB free')+' · '+v.reserve+' GiB reserve').join('   |   ');
+      const gib=n=>(n/1073741824).toFixed(2)+' GiB';
+      $('ssdJobs').innerHTML=r.jobs.map(j=>'<p><strong>'+esc(j.name)+'</strong> · '+esc(j.state)+' · '+esc(j.stage)+' · estimated stage write '+gib(j.estimate)+'<br>'+j.sizes.map(s=>esc(s.path)+' · '+gib(s.bytes)).join('<br>')+
+        (['active','waiting','unavailable'].includes(j.state)?'':' <button data-discard="'+esc(j.id)+'">Discard scratch</button>')+'</p>').join('')||'No managed temporary jobs.';
+      if(data.action!=='status')notice('Storage updated.');
+    }catch(e){notice(e.message,'error')}
+  }
+  if($('ssdSave')){
+    $('ssdSave').onclick=()=>{
+      const settings={};
+      for(const k of ['primary','secondary','reserve1','reserve2','days','enabled','keep']){
+        const el=$('ssd'+k);
+        settings[k]=el.type==='checkbox'?el.checked:el.type==='number'?el.valueAsNumber:el.value.trim();
+      }
+      if(settings.days>0&&!confirm('Delete failed work older than '+settings.days+' days when a new managed job starts?'))return;
+      storage({action:'save',settings},true);
+    };
+    $('ssdRefresh').onclick=()=>storage();
+    $('ssdClean').onclick=()=>storage({action:'clean'});
+    $('ssdJobs').onclick=e=>{
+      const id=e.target.dataset.discard;
+      if(id&&confirm('Permanently discard temporary files for '+id+'? You will lose its resume data.'))storage({action:'discard',id,confirmed:true});
+    };
+    setInterval(()=>{if(activePage==='settings'&&!document.hidden)storage()},8000);
+  }
   async function loadSettings(){
+    if($('ssdSave'))storage({action:'status'},true);
     settings=await api('/api/settings');
     $('stereoForm').value=settings.stereo.form;
     for(const [k,id] of Object.entries(stereoFields))$(id).checked=settings.stereo[k];
@@ -1652,10 +1685,10 @@
 
   async function boot(){
     const build=$('build');
-    if(build.dataset.version!=='1.9.3'||!$('movieTree')||$('sbsForm').options.length!==12){
-      alert('Mixed dashboard files. Extract v1.9.3 into a fresh folder.');return;
+    if(build.dataset.version!=='1.10.0'||!$('movieTree')||$('sbsForm').options.length!==12){
+      alert('Mixed dashboard files. Extract v1.10.0 into a fresh folder.');return;
     }
-    build.textContent='v1.9.3 · '+location.port;
+    build.textContent='v1.10.0 · '+location.port;
     try{await api('/api/state')}catch(err){
       if(err.status===403){
         const modal=$('catalog');showCat('Parent access','<input class="field" type="password" id="unlockPin" placeholder="Parent PIN">'+button('unlock','Unlock'));

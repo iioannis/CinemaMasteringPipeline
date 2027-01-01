@@ -15,7 +15,25 @@ _stop=threading.Event()
 _done=threading.Event()
 _ack=threading.Event()
 
+_space_error=None
+def space_abort(message):
+    global _space_error
+    _space_error=message
+    with _lock:tools=list(_tools)
+    for p in tools:
+        try:
+            if p.poll() is None:p.kill()
+        except OSError:pass
+
+def space_reset():
+    global _space_error
+    _space_error=None
+
+def space_check():
+    if _space_error:raise RuntimeError(_space_error)
+
 def checkpoint():
+    space_check()
     if _flag and (_stop.is_set() or _flag.exists()):
         _stop.set()
         raise Cancelled()
@@ -48,6 +66,7 @@ class Tool(subprocess.Popen):
     def wait(self,*args,**kwargs):
         rc=super().wait(*args,**kwargs)
         with _lock:_tools.discard(self)
+        space_check()
         return rc
     def __exit__(self,*args):
         super().__exit__(*args)

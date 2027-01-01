@@ -100,7 +100,8 @@ def compact_job(job:dict,root:Path|None=None)->dict:
 
 
 def collect_jobs(src:Path,scratch=None)->list[dict]:
-    files=[]
+    import scratch as ssd
+    files=list(ssd.job_files(src))
     paths=[src.parent/'_MasteringWork',src.parent/'_CinemaOutput',topaz_post.post_root(src)]
     for root in paths:
         if root.name=='_MasteringWork': files.extend(root.glob('*/job.json'))
@@ -1106,7 +1107,7 @@ def log_level(line:str)->str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version='CinemaMasteringStudio/1.9.3'
+    server_version='CinemaMasteringStudio/1.10.0'
     def log_message(self,fmt,*args):
         # Avoid noisy request access logs; errors still appear.
         if self.path.startswith('/api/'):return
@@ -1215,6 +1216,19 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Length',str(len(result)));self.end_headers();self.wfile.write(result);return
                 return self.respond(result)
             if not catalogue.granted(token):return self.respond({'error':'Parent PIN required'},403)
+            if url=='/api/scratch':
+                import scratch as ssd
+                action=data.get('action')
+                if action!='status':
+                    with self.app.cv:
+                        if self.app.worker_current:raise ValueError('Wait for the running job to finish.')
+                        if action=='save':ssd.configure(data['settings'])
+                        elif action=='discard':ssd.clean(data['id'],data.get('confirmed') is True)
+                        elif action=='clean':
+                            for j in ssd.records():
+                                if j['state'] in ('verified','cleanup pending'):ssd.clean(j['id'])
+                        else:raise ValueError('Unknown storage action')
+                return self.respond(ssd.report())
             if url=='/api/source-review':return self.respond(source_review.preview(self.app.cfg,self.app.movie(data['id']),data))
             if url=='/api/output-history':return self.respond(output_history.change(self.app,data))
             if url=='/api/catalogue':return self.respond(catalogue.admin(self.app,data))
@@ -1304,8 +1318,8 @@ def main():
     with exclusive_gui_lock():
         html=(ASSET_DIR/'index.html').read_text(encoding='utf8')
         js=(ASSET_DIR/'app.js').read_text(encoding='utf8')
-        if 'data-version="1.9.3"' not in html or 'class="fork"' not in js or 'filmGraph' not in js or '.graph122' not in (ASSET_DIR/'styles.css').read_text(encoding='utf8'):
-            raise SystemExit('Mixed dashboard files. Extract v1.9.3 into a new folder.')
+        if 'data-version="1.10.0"' not in html or 'class="fork"' not in js or 'filmGraph' not in js or '.graph122' not in (ASSET_DIR/'styles.css').read_text(encoding='utf8'):
+            raise SystemExit('Mixed dashboard files. Extract v1.10.0 into a new folder.')
         from lifecycle import ManagedServer
         class Server(ManagedServer,ThreadingHTTPServer):daemon_threads=True
         try:server=Server(('127.0.0.1',a.port),Handler)
@@ -1313,7 +1327,7 @@ def main():
         app=Dashboard()
         server.app=app
         link=f'http://127.0.0.1:{server.server_port}'
-        print('Cinema Mastering Studio v1.9.3 running: '+link,flush=True)
+        print('Cinema Mastering Studio v1.10.0 running: '+link,flush=True)
         print('LOCAL ONLY. Existing command-line jobs are not interrupted.',flush=True)
         if not a.no_browser:threading.Timer(0.6,lambda:webbrowser.open(link)).start()
         try:

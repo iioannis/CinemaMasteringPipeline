@@ -5,6 +5,7 @@ No external Python packages. Never edits source. Topaz is a MANUAL GUI handoff,
 not an unsupported CLI. Does not claim 4K-per-eye 3D files are display-compatible.
 """
 from __future__ import annotations
+import scratch as ssd
 import argparse
 import restoration
 from datetime import datetime, timezone
@@ -229,7 +230,7 @@ def job_paths(src: Path, mode: str, sample: float, c:dict|None=None,
     root = src.parent
     scratch = (c or {}).get('scratch_root')
     work_root = Path(scratch) if scratch else root / '_MasteringWork'
-    work = work_root / ident
+    work = ssd.existing(src,work_root / ident)
     return {'work': work, 'job': work / 'job.json', 'subdir': root / '_Subtitles',
             'output': root / '_CinemaOutput', 'logs': work/'process.log'}
 
@@ -558,7 +559,12 @@ def publish_grades(c,info,src,paths,job,greek,videos,staged=False):
         raise PipelineError('SDR and HDR timing mismatch.')
     created=[]
     try:
-        for tmp,dest in zip(pending,dests):
+        for tmp,item in zip(pending,results):
+            dest=Path(item['path'])
+            if ssd.get(job['id']):
+                ssd.publish(tmp,dest)
+                created.append(dest)
+                continue
             try:
                 os.link(tmp,dest)
                 created.append(dest)
@@ -574,7 +580,8 @@ def publish_grades(c,info,src,paths,job,greek,videos,staged=False):
     except (Exception,control.Cancelled):
         for p in created:p.unlink(missing_ok=True)
         raise
-    for tmp in pending:tmp.unlink(missing_ok=True)
+    if not ssd.get(job['id']):
+        for tmp in pending:tmp.unlink(missing_ok=True)
     job['outputs']=results
     finish(job,paths,c)
 
@@ -653,7 +660,12 @@ def video_and_mux(c:dict, info:dict, src:Path, paths:dict, job:dict,
     tmp=dest.with_name(dest.stem+'.PART.mkv')
     if tmp.exists():
         raise PipelineError(f'Partial output exists: {tmp}. Inspect/remove manually before retrying.')
-    mux_final(c,src,encoded,greek,tmp,paths['logs'])
+    if encoded and ssd.get(job['id']):
+        space=ssd.stage(paths['work'],'mux',[encoded],encoded.stat().st_size+src.stat().st_size)
+        mux=space/'mux.part.mkv'
+        mux_final(c,src,encoded,greek,mux,paths['logs'])
+        ssd.copy_verified(mux,tmp)
+    else:mux_final(c,src,encoded,greek,tmp,paths['logs'])
     # Note: MKV 3D stream can be listed as two separate tracks; compare original stream counts.
     expected=job['source_analysis']['duration']
     result=check_output(c,src,tmp,expect_audio=info['audio_tracks'],
@@ -704,6 +716,7 @@ def finish(job:dict,paths:dict,c:dict):
     cleanup_work(job,paths,c,stereo)
 
 def cleanup_work(job,paths,c,stereo):
+    if ssd.get(job.get('id','')):return
     import editions
     if c.get('cleanup_after_success',False) or stereo:
         # Only delete the deterministic ONE-JOB work folder, never an arbitrary parent.
@@ -735,7 +748,7 @@ def job_context(c:dict,job:dict) -> tuple[Path,dict,dict]:
 
 def find_existing_job(src:Path,c:dict,job_id:str|None=None) -> dict:
     root=Path(c['scratch_root']) if c.get('scratch_root') else src.parent/'_MasteringWork'
-    jobs=list(root.glob('*/job.json')) + list((src.parent/'_CinemaOutput').glob('*.manifest.json'))
+    jobs=list(ssd.job_files(src))+list((src.parent/'_MasteringWork').glob('*/job.json'))+list(root.glob('*/job.json')) + list((src.parent/'_CinemaOutput').glob('*.manifest.json'))
     if not jobs: raise PipelineError(f'No job manifest under {src.parent}')
     jobs=[p for p in jobs if read_json(p).get('source_analysis',{}).get('source',{}).get('path')==str(src.resolve()) and
           (job_id is None or read_json(p).get('id')==job_id)]
@@ -1154,7 +1167,7 @@ def stereo_process(c:dict, src:Path, info:dict,paths:dict,job:dict,topaz:bool):
             label='SDR_'+job['resolution'].upper()
             out=paths['output']/f'{src.stem}__{label}_{name}_eye_NO_3D_CONTAINER{"__SAMPLE" if job["sample"] else ""}__{job["id"].rsplit("-",1)[-1]}.mkv'
             if out.exists():raise PipelineError(f'Output exists: {out}')
-            shutil.move(str(p),str(out))
+            ssd.publish(p,out) if ssd.get(job['id']) else shutil.move(str(p),str(out))
             results.append(check_output(c,src,out,width=size[0],height=size[1],fps=Fraction(info['fps'])))
         # Archived eye pair is NOT a standard HDMI 3D playback file.
         job['outputs']=results
@@ -1191,7 +1204,7 @@ def maybe_companion_mvc(c:dict,src:Path,info:dict,paths:dict,job:dict):
                             duration=info['duration'] if info['duration']>0 else None)
         if 'V_MPEG4/ISO/MVC' not in [mkv_codec_id(t) for t in identify(c,temp).get('tracks',[])]:
             raise PipelineError('Companion remux lost MVC stereoscopic track')
-        temp.rename(out);result['path']=str(out)
+        ssd.publish(temp,out);result['path']=str(out)
         job['outputs'].append(result)
     else:
         job['outputs'].append({'path':str(src),'note':'Original MVC playback file; preserved unchanged'})
@@ -1217,6 +1230,11 @@ def maybe_greek(c:dict,src:Path,info:dict,paths:dict,job:dict)->bool:
     return False
 
 def continue_job(c:dict,job:dict):
+    src,paths,info=job_context(c,job)
+    with ssd.session(src,job,paths,SIZES.get(job['resolution'],(info.get('width'),info.get('height')))):
+        return _continue_job(c,job)
+
+def _continue_job(c:dict,job:dict):
     src,paths,info=job_context(c,job)
     if job['status']=='packaging':
         finish(job,paths,c);return
@@ -1250,7 +1268,7 @@ def continue_job(c:dict,job:dict):
                 temp=paths['work']/f'encoded_{eye}.mkv'
                 encode_external(c,p,temp,paths['logs'],encoder_backend(c,job))
                 result=check_output(c,src,temp,width=3840,height=2160,fps=Fraction(info['fps']))
-                temp.replace(out);result['path']=str(out);final.append(result)
+                ssd.publish(temp,out);result['path']=str(out);final.append(result)
             job['outputs']=final
             maybe_companion_mvc(c,src,info,paths,job)
             job['warning']='This is an archival eye pair, NOT a playable 4K frame-packed 3D MKV. Use original MVC for Titan playback.'
@@ -1438,7 +1456,6 @@ def start(c:dict,a)->dict:
             raise PipelineError(f'Job already exists at {paths["job"]}. Use resume, not run, to continue.')
     if a.mode!='passthrough' and info['hdr_detected'] and not info['mvc_detected']:
         raise PipelineError('HDR/Dolby Vision content: only --mode passthrough is safe in this version. Original is kept for madVR/HDR10 or DV renderer.')
-    paths['work'].mkdir(parents=True,exist_ok=True)
     paths['output'].mkdir(parents=True,exist_ok=True)
     job={'subtitle_manager':getattr(a,'subtitle_manager',False),'hdr_profile':profile,'version':'1.1','id':paths['work'].name,'created_utc':now(),'source_analysis':info,
          'mode':a.mode,'resolution':inferred_resolution,'cadence':a.cadence,'sample':a.sample,
@@ -1459,8 +1476,10 @@ def start(c:dict,a)->dict:
             selected=Path(a.audio_edition)
             if selected.resolve().parent!=paths['output'].resolve() or not selected.is_file():raise PipelineError('Invalid audio edition.')
             job['audio_edition']=file_descriptor(selected)
-    save_job(job,paths)
-    continue_job(c,job)
+    with ssd.session(src,job,paths,SIZES.get(job['resolution'],(info.get('width'),info.get('height'))),new=True):
+        paths['work'].mkdir(parents=True,exist_ok=True)
+        save_job(job,paths)
+        _continue_job(c,job)
     return job
 
 if __name__=='__main__':

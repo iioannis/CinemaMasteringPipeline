@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="theme-color" content="#10131c"/>
   <title>Cinema Mastering Studio</title>
-  <link rel="stylesheet" href="/styles.css?v=193"/>
+  <link rel="stylesheet" href="/styles.css?v=1100"/>
 </head>
 <body>
   <div class="shell">
     <aside class="sidebar">
       <div class="branding">
         <div class="brand-symbol">◉</div>
-        <div><strong>CINEMA</strong><span>MASTERING STUDIO <small id="build" data-version="1.9.3">v1.9.3</small></span></div>
+        <div><strong>CINEMA</strong><span>MASTERING STUDIO <small id="build" data-version="1.10.0">v1.10.0</small></span></div>
       </div>
       <div class="nav-overline">WORKSPACE</div>
       <nav class="navigation" aria-label="Main">
@@ -82,7 +82,7 @@
           <div id="movieDetailEmpty" class="empty">Choose a movie from the table to inspect its mastering history.</div>
           <div id="movieDetail" hidden>
             <button class="btn btn-primary" id="startRestore">Restore &amp; Upscale</button> <button class="btn btn-outline" id="openPlanner">Plan editions &amp; tracks</button> <button id="createSbs" hidden class="btn btn-primary">Create 3D MKV</button> <button class="btn btn-outline" id="copyMovie">Copy details</button> <button id="openSubs" class="btn btn-outline" data-tip="Extract English or embed Greek subtitles into a new MKV.">Greek quick upload</button><div id="branchHistory"></div><div id="audioList"></div><div id="detailMeta" class="metadata-grid"></div>
-            <div class="section-caption">MASTERING PIPELINE · v1.9.3</div>
+            <div class="section-caption">MASTERING PIPELINE · v1.10.0</div>
             <div class="pipelineLegend" role="group" aria-label="Pipeline colour legend">
               <strong>Pipeline key</strong>
               <span style="--key:#68dca4">Complete</span>
@@ -127,10 +127,24 @@
       </section>
 
       <section id="page-settings" class="page">
+        <article class="panel settings-panel">
+          <div class="panel-head"><div><span class="eyebrow">TEMPORARY FILES</span><h2>Storage &amp; Performance</h2></div><button id="ssdRefresh">Refresh usage</button></div>
+          <p>New mastering jobs can alternate drives between stages. Verified movies stay beside their source in _CinemaOutput. Existing jobs resume in place.</p>
+          <div class="settings-grid">
+            <label>Primary folder<input class="field" id="ssdprimary"/></label>
+            <label>Primary reserve (GiB)<input class="field" type="number" min="1" id="ssdreserve1"/></label>
+            <label>Secondary folder (optional)<input class="field" id="ssdsecondary"/></label>
+            <label>Secondary reserve (GiB)<input class="field" type="number" min="1" id="ssdreserve2"/></label>
+            <label>Delete failed jobs after this many days when starting a new job (0 keeps indefinitely)<input class="field" type="number" min="0" id="ssddays"/></label>
+          </div>
+          <div class="settings-toggles"><label><input id="ssdenabled" type="checkbox"/> Use managed SSD folders</label><label><input id="ssdkeep" type="checkbox"/> Keep temporary files after verification</label></div>
+          <button id="ssdSave">Save storage settings</button> <button id="ssdClean">Clean verified jobs now</button>
+          <p id="ssdSpace"></p><div id="ssdJobs"></div>
+        </article>
         <article class="panel settings-panel"><div class="panel-head"><div><span class="eyebrow">APPLICATION SETTINGS</span><h2>Mastering configuration</h2></div><span class="pill">Quality-first defaults</span></div>
           <div class="settings-grid">
             <label>Movies folder <input id="configRoot" class="field" placeholder="K:\Movies"/></label>
-            <label>Temporary workspace root (optional) <input id="configScratch" class="field" placeholder="Blank = per-movie _MasteringWork"/></label>
+            <label>Legacy workspace root (optional) <input id="configScratch" class="field" placeholder="Blank = per-movie _MasteringWork"/></label>
             <label>Default encoder<select id="configEncoder" class="field"><option value="x265">x265 CPU — smaller file / quality-first</option><option value="nvenc">NVIDIA NVENC — accelerated</option></select></label>
             <label>x265 preset<select id="configX265Preset" class="field"><option>medium</option><option>slow</option><option>slower</option><option>veryslow</option><option>fast</option><option>faster</option></select></label>
             <label>x265 CRF <input id="configCrf" class="field" type="number" min="0" max="40"/></label>
@@ -138,7 +152,7 @@
             <label>NVENC CQ <input id="configCq" class="field" type="number" min="0" max="40"/></label>
             <label>Vulkan device index <input id="configGpu" class="field" type="number" min="0" max="16"/></label>
           </div>
-          <div class="settings-toggles"><label><input type="checkbox" id="configCleanup"/> Delete completed temporary job workspace (only after validation)</label><label><input type="checkbox" id="configPauseError" checked/> Pause queue on error</label></div>
+          <div class="settings-toggles"><label><input type="checkbox" id="configCleanup"/> Delete completed legacy workspace (only after validation)</label><label><input type="checkbox" id="configPauseError" checked/> Pause queue on error</label></div>
           <section class="stereoPrefs"><h3>3D playback and archives</h3><p class="muted">Create a playable 3D MKV now and enhance it later. The optional Topaz workflow needs both eye masters. If you remove them, render them again from the original 3D source.</p>
           <div class="settings-grid"><label>Playback layout · 8K full and sequential use 4K eyes<select id="stereoForm" class="field"><option value="half">Half SBS</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full">Full SBS [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option><option value="titan">Titan SBS · plain 16:9</option><option value="plain_tb">Plain TB · 16:9</option><option value="fp1080">Raster 1080p · 1920 × 2205 [Experimental]</option><option value="fp4k">Raster 4K · 3840 × 4410 [Experimental]</option></select></label>
           <label data-tip="Also save a 7680 × 2160 master when both eyes are 3840 wide. Requires extra encoding time and storage."><input type="checkbox" id="archive3d"/> Also save Full SBS archive</label><label><input id="auto3d" type="checkbox" checked/> Automatically create 3D MKV</label>
@@ -154,7 +168,7 @@
         </article>
         <article class="panel note-panel"><span class="eyebrow">COLOUR MANAGEMENT</span><h2>HDR and Dolby Vision safeguards</h2><p>2D SDR supports native, 4K and 8K paired renders. Profile peaks are nominal signal levels. MVC applies optional HDR during 3D assembly after any Topaz enhancement. HDR/Dolby Vision sources are not automatically enhanced or converted to a new Dolby Vision master. The existing original is preserved. New renders automatically combine both views by default. Check playback on your projector.</p></article>
       </section>
-      <footer class="footer">Cinema Mastering Studio 1.9.3 · Localhost only · Original movies are never deleted or overwritten</footer>
+      <footer class="footer">Cinema Mastering Studio 1.10.0 · Localhost only · Original movies are never deleted or overwritten</footer>
     </main>
   </div>
 <dialog id="catalog"><div class="eyebrow">LIBRARY PUBLICATION</div><h2 id="catHeading">Movie metadata</h2>
@@ -196,7 +210,7 @@
 <div class="strip"><button id="resetDraft" class="btn btn-outline">Reset draft</button><button id="savePlan" class="btn btn-outline">Save draft</button><button id="queuePlan" class="btn btn-primary">Queue editions</button></div>
 <div class="operations" role="status"></div><div id="planNote" role="status"></div>
 </dialog>
-  <script defer src="/app.js?v=193"></script>
+  <script defer src="/app.js?v=1100"></script>
 <dialog id="labDialog"><div class="eyebrow">PROJECTOR CHECK</div><h2>Stereo lab</h2>
 <p>Four seconds of silent SDR. Raster tests use x265 and need matching Windows timings. They cannot send HDMI 3D signalling. Loop the clip at its exact rate. Check one lens at a time for the matching eye label, clean Greek text and fine lines. Sequential support is experimental. Stop if flickering is uncomfortable.</p>
 <select class="field" id="labForm"><option value="half">Half SBS</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full">Full SBS [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option><option value="titan">Titan SBS · plain 16:9</option><option value="plain_tb">Plain TB · 16:9</option><option value="fp1080">Raster 1080p · 1920 × 2205 [Experimental]</option><option value="fp4k">Raster 4K · 3840 × 4410 [Experimental]</option></select>
@@ -247,7 +261,7 @@
 <div class="bulk-actions"><button type="button" class="btn btn-subtle" data-close>Cancel</button><button type="button" class="btn btn-primary" id="rerunSubmit">Queue new render</button></div></dialog>
 <dialog id="sbsDialog" ><div class="eyebrow">STEREO OUTPUT</div><h2>Create 3D MKV</h2>
 <p id="sbsSource"></p>
-<label>3D layout · v1.9.3<select id="sbsForm" class="field"><option value="half">Half SBS</option><option value="full">Full SBS [Experimental]</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option><option value="titan">Titan SBS · plain 16:9</option><option value="plain_tb">Plain TB · 16:9</option><option value="fp1080">Raster 1080p · 1920 × 2205 [Experimental]</option><option value="fp4k">Raster 4K · 3840 × 4410 [Experimental]</option></select></label>
+<label>3D layout · v1.10.0<select id="sbsForm" class="field"><option value="half">Half SBS</option><option value="full">Full SBS [Experimental]</option><option value="half_tb">Half top/bottom [Experimental]</option><option value="full_tb">Full top/bottom [Experimental]</option><option value="seq47952">Sequential 47.952 [Experimental]</option><option value="seq48">Sequential 48 [Experimental]</option><option value="seq5994">Sequential 59.94 [Experimental]</option><option value="seq60">Sequential 60 [Experimental]</option><option value="titan">Titan SBS · plain 16:9</option><option value="plain_tb">Plain TB · 16:9</option><option value="fp1080">Raster 1080p · 1920 × 2205 [Experimental]</option><option value="fp4k">Raster 4K · 3840 × 4410 [Experimental]</option></select></label>
 <label><input id="clipOn" type="checkbox"> Test clip only</label>
 <fieldset hidden id="clipBox"><legend>Time in seconds from movie start</legend>
 <div style="display:flex;gap:10px;flex-wrap:wrap">

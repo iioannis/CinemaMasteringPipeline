@@ -54,8 +54,6 @@ def run(c,src,info,paths,job,files,greek=None):
     def render(key,inputs,vf,hdr=False,rate=None,trim=None,encode=False):
         result=[]
         for i,p in enumerate(inputs):
-            target=work/f'picture-{key}-{i}.mkv'
-            tmp=target.with_suffix('.part.mkv');cm.control.partial(tmp)
             v=cm.video_track(cm.probe(c,p));fps=cm.fps_fraction(v)
             cm.tell(f'[QC] {key} input · counting video packets in {p.name}')
             n=editions.packet_count(c,p)
@@ -68,6 +66,9 @@ def run(c,src,info,paths,job,files,greek=None):
                 n=round(n*rate/fps)
                 mode=f'minterpolate=fps={rate}:mi_mode=mci' if r['method']=='interpolate' and rate>fps else f'fps={rate}'
                 graph=f'setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=6,{mode},trim=end_frame={n},format=yuv420p10le'
+            space=cm.ssd.stage(work,key,[p],cm.ssd.estimate(v['width'],v['height'],n,encoded=encode))
+            target=space/f'picture-{key}-{i}.mkv'
+            tmp=target.with_suffix('.part.mkv');cm.control.partial(tmp)
             tags=['-color_primaries','bt2020','-color_trc','smpte2084','-colorspace','bt2020nc','-color_range','tv'] if hdr else []
             codec=cm.hevc_encode_args(c,cm.encoder_backend(c,job),hdr=hdr) if encode else rt.FFV
             # The motion filter owns cadence changes. Do not let the output
